@@ -13,7 +13,9 @@ bool check_alltypes(pb_istream_t *stream, int mode)
     int status = 0;
     AllTypes alltypes;
     
-    /* Fill with garbage to better detect initialization errors */
+    /* Fill with garbage to better detect initialization errors
+     * in the test case. Normally you wouldn't do this.
+     */
     memset(&alltypes, 0xAA, sizeof(alltypes));
     alltypes.extensions = 0;
     
