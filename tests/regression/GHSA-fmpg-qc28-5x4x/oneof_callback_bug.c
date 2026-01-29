@@ -19,7 +19,8 @@ int main(int argc, char **argv)
     int status = 0;
 
     {
-        pb_ostream_t stream = pb_ostream_from_buffer(msg1data, sizeof(msg1data));
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_for_buffer(&stream, msg1data, sizeof(msg1data));
         pb_encode_tag(&stream, PB_WT_STRING, OneOfMessage_submsg2_tag);
         pb_encode_varint(&stream, 5);
         pb_encode_tag(&stream, PB_WT_32BIT, SubMsg2_intvalue_tag);
@@ -30,7 +31,8 @@ int main(int argc, char **argv)
     }
 
     {
-        pb_ostream_t stream = pb_ostream_from_buffer(msg2data, sizeof(msg2data));
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_for_buffer(&stream, msg2data, sizeof(msg2data));
         pb_encode_tag(&stream, PB_WT_STRING, OneOfMessage_submsg1_tag);
         pb_encode_varint(&stream, 3);
         pb_encode_tag(&stream, PB_WT_STRING, SubMsg1_strvalue_tag);
@@ -41,13 +43,13 @@ int main(int argc, char **argv)
     }
 
     {
-        pb_istream_t stream;
+        pb_decode_ctx_t stream;
         OneOfMessage msg = OneOfMessage_init_zero;
     
-        stream = pb_istream_from_buffer(msg1data, msg1len);
+        pb_init_decode_ctx_for_buffer(&stream, msg1data, msg1len);
         TEST(pb_decode(&stream, OneOfMessage_fields, &msg));
 
-        stream = pb_istream_from_buffer(msg2data, msg2len);
+        pb_init_decode_ctx_for_buffer(&stream, msg2data, msg2len);
         TEST(pb_decode(&stream, OneOfMessage_fields, &msg));
     }
 
