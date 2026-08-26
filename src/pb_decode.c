@@ -1475,6 +1475,10 @@ static pb_walk_retval_t release_oneof(pb_walk_state_t *state, pb_field_iter_t *f
     {
         field->pData = NULL;
     }
+    else
+    {
+        memset(field->pData, 0, field->data_size);
+    }
 
     return PB_WALK_NEXT_ITEM;
 }
@@ -1849,6 +1853,35 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
             set_required_field_present(state);
         }
 
+        if (PB_HTYPE(iter->type) == PB_HTYPE_ONEOF && *(pb_tag_t*)iter->pSize != tag)
+        {
+#if !PB_NO_MALLOC
+            // Release old value of the oneof field
+            pb_walk_retval_t retval = release_oneof(state, iter, false);
+            if (retval != PB_WALK_NEXT_ITEM)
+            {
+                if (retval == PB_WALK_IN)
+                {
+                    // We need to descend into a submessage to fully release the oneof field.
+                    // After the release is done, we will resume decoding, and release_oneof()
+                    // will then return PB_WALK_NEXT_ITEM immediately.
+                    state->flags |= PB_DECODE_WALK_STATE_FLAG_RELEASE_FIELD;
+                    frame->flags |= PB_DECODE_WALK_FRAME_FLAG_END_RELEASE;
+                    frame->old_length = (pb_size_t)wire_type;
+                }
+                return retval;
+            }
+#endif
+
+            if (iter->pData)
+            {
+                // Clear any data that may have been decoded for another oneof field
+                // that has come before this field.
+                memset(iter->pData, 0, iter->data_size);
+                *(pb_tag_t*)iter->pSize = 0;
+            }
+        }
+
         if (PB_ATYPE(iter->type) == PB_ATYPE_CALLBACK)
         {
 #if !PB_NO_CALLBACKS
@@ -1897,31 +1930,6 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
             }
 
             iter->pSize = &frame->fixarray_count;
-        }
-        else if (PB_HTYPE(iter->type) == PB_HTYPE_ONEOF && *(pb_tag_t*)iter->pSize != iter->tag)
-        {
-            // Release old value of the oneof field
-#if !PB_NO_MALLOC
-            pb_walk_retval_t retval = release_oneof(state, iter, false);
-            if (retval != PB_WALK_NEXT_ITEM)
-            {
-                if (retval == PB_WALK_IN)
-                {
-                    state->flags |= PB_DECODE_WALK_STATE_FLAG_RELEASE_FIELD;
-                    frame->flags |= PB_DECODE_WALK_FRAME_FLAG_END_RELEASE;
-                    frame->old_length = (pb_size_t)wire_type;
-                }
-                return retval;
-            }
-#endif
-
-            if (iter->pData)
-            {
-                // Clear any data that may have been decoded for another oneof field
-                // that has come before this field.
-                memset(iter->pData, 0, iter->data_size);
-                *(pb_tag_t*)iter->pSize = 0;
-            }
         }
 
         pb_walk_retval_t retval = PB_WALK_NEXT_ITEM;
