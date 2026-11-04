@@ -339,6 +339,7 @@ static bool checkreturn pb_readbyte(pb_decode_ctx_t *ctx, pb_byte_t *buf, bool *
         {
             *eof = true;
             ctx->bytes_left = 0;
+            ctx->flags |= PB_DECODE_CTX_FLAG_STREAM_EOF;
             return false;
         }
         else
@@ -686,6 +687,12 @@ bool pb_decode_close_substream(pb_decode_ctx_t *ctx, pb_size_t old_length)
         /* Read any left-over bytes from the field data */
         if (!pb_read(ctx, NULL, ctx->bytes_left))
             return false;
+    }
+    else if (ctx->flags & PB_DECODE_CTX_FLAG_STREAM_EOF)
+    {
+        // Stream callback returned end of stream status before the substream
+        // was fully consumed.
+        PB_RETURN_ERROR(ctx, "end-of-stream");
     }
 
     ctx->bytes_left = old_length;
@@ -2134,11 +2141,15 @@ bool checkreturn pb_decode_s(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
     {
         if (!pb_decode_open_substream(ctx, &old_length))
             return false;
-
-        // Make sure the flag doesn't accidentally apply to recursive calls
-        // from user callbacks.
-        ctx->flags &= (pb_decode_ctx_flags_t)~PB_DECODE_CTX_FLAG_DELIMITED;
     }
+
+    // Clear flags:
+    // PB_DECODE_CTX_FLAG_DELIMITED: This is handled above, clear it to avoid
+    // it accidentally applying to recursive calls from user callbacks.
+    //
+    // PB_DECODE_CTX_FLAG_STREAM_EOF: Clear this at beginning of decode, it is
+    // set by pb_readbyte() if EOF happens.
+    ctx->flags &= (pb_decode_ctx_flags_t)~(PB_DECODE_CTX_FLAG_DELIMITED | PB_DECODE_CTX_FLAG_STREAM_EOF);
 
     if (ctx->walk_state != NULL &&
         ctx->walk_state->callback == PB_WALK_CB(pb_decode_walk_cb) &&
@@ -2153,9 +2164,9 @@ bool checkreturn pb_decode_s(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
         status = pb_decode_walk_begin(ctx, msgdesc, dest_struct);
     }
 
-    ctx->flags = orig_flags;
-    if (ctx->flags & PB_DECODE_CTX_FLAG_DELIMITED)
+    if (orig_flags & PB_DECODE_CTX_FLAG_DELIMITED)
     {
+        ctx->flags |= PB_DECODE_CTX_FLAG_DELIMITED;
         if (!pb_decode_close_substream(ctx, old_length))
             status = false;
     }

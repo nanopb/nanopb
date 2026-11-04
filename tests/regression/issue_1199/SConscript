@@ -1,0 +1,10 @@
+# Regression test for #1199:
+# Callback streams must reject input truncated inside a message length or tag.
+
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_STREAM_CALLBACK')
+
+env.NanopbProto("test.proto")
+p = env.Program(["test.c", "test.pb.c", env['NANOPB_DECODER_OBJS']])
+env.RunTest(p)

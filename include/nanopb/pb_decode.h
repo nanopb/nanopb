@@ -76,6 +76,13 @@ typedef uint16_t pb_decode_ctx_flags_t;
 // Corresponds to parseDelimitedFrom() in Google's protobuf API.
 #define PB_DECODE_CTX_FLAG_DELIMITED         (pb_decode_ctx_flags_t)(1 << 1)
 
+// PB_DECODE_CTX_FLAG_STREAM_EOF: Decoder encountered stream EOF.
+// This flag is internally set by decoder to indicate that the message ended
+// because stream_callback() returned EOF before bytes_left reached 0. Error
+// will be returned if the EOF was at any other location than start of a top
+// level field tag.
+#define PB_DECODE_CTX_FLAG_STREAM_EOF        (pb_decode_ctx_flags_t)(1 << 2)
+
 // PB_ENCODE_CTX_FLAG_NO_VALIDATE_UTF8: Disable UTF8 validation of strings.
 // Can also be applied globally with PB_NO_VALIDATE_UTF8 define.
 #define PB_DECODE_CTX_FLAG_NO_VALIDATE_UTF8  (pb_decode_ctx_flags_t)(1 << 4)
