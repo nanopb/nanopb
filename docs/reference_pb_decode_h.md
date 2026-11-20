@@ -49,9 +49,10 @@ or if you have already initialized the structure.
 If the [generator options](reference_generator.md) have been used to set fields to `FT_POINTER` type,
 this function will allocate storage for them. The allocation will use either the `ctx->allocator` or the default allocator (by default `realloc()`).
 
-For messages containing pointers (those that have [`PB_MSGFLAG_R_HAS_PTRS`](reference_pb_h.md#pb_msgflag_t)), you must call `pb_release()`
-to release the allocation after you are done with the structure. On error, `pb_decode()` will call
-`pb_release()` before returning `false`.
+For messages containing pointers (those that have [`PB_MSGFLAG_R_HAS_PTRS`](reference_pb_h.md#pb_msgflag_t)), you must call `pb_release()` to release the allocation after you are done with the structure.
+On a decoding error, `pb_decode()` will call `pb_release()` before returning `false`.
+Note that if `struct_size` does not match `msgdesc`, error is returned but no release is done, because the struct cannot be accessed without valid descriptor.
+Multiple calls to `pb_release()` are safe and do nothing.
 
 ### pb_decode_s
 

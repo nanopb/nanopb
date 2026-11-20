@@ -2189,7 +2189,17 @@ bool checkreturn pb_decode_s(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
     if (ctx->flags & PB_DECODE_CTX_FLAG_DELIMITED)
     {
         if (!pb_decode_open_substream(ctx, &old_length))
+        {
+#if !PB_NO_MALLOC
+            if (ctx->flags & PB_DECODE_CTX_FLAG_NOINIT)
+            {
+                // With PB_DECODE_NOINIT the structure may already hold data
+                // from an earlier decode. Release it like on any other error.
+                (void)pb_release_s(ctx, msgdesc, dest_struct, struct_size);
+            }
+#endif
             return false;
+        }
     }
 
     // Clear flags:
