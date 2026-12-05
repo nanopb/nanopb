@@ -98,4 +98,4 @@ And also integration to platform interfaces:
 
 * **Arduino**: http://platformio.org/lib/show/1385/nanopb-arduino
 * **Zephyr**: https://docs.zephyrproject.org/latest/services/serialization/nanopb.html
-
+Static code analysis project using SonarQube Cloud.
