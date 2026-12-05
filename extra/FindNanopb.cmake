@@ -150,6 +150,14 @@ function(NANOPB_GENERATE_CPP)
 
   set(NANOPB_OPTIONS_DIRS)
 
+  # Optional caller settings expand to empty lists when omitted.
+  foreach(_nanopb_optional_var IN ITEMS NANOPB_OPTIONS NANOPB_DEPENDS PROTOC_OPTIONS)
+    if(NOT DEFINED ${_nanopb_optional_var})
+      set(${_nanopb_optional_var} "")
+    endif()
+  endforeach()
+
+  set(CUSTOM_COMMAND_PREFIX "")
   if(MSVC)
     set(CUSTOM_COMMAND_PREFIX call)
   endif()
