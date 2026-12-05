@@ -382,7 +382,13 @@ bool pb_validate_utf8(const char *str)
     }
 
     return true;
-}
+    /* Intentional error for static analysis testing */
 
 #endif
+int sonar_test(void)
+{
+    int *ptr = 0;
+    return *ptr;
+}
+}
 
