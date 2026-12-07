@@ -156,6 +156,14 @@ function(NANOPB_GENERATE_CPP)
   endif()
   set(NANOPB_OPTIONS_DIRS)
 
+  # Optional caller settings expand to empty lists when omitted.
+  foreach(_nanopb_optional_var IN ITEMS NANOPB_OPTIONS NANOPB_DEPENDS PROTOC_OPTIONS)
+    if(NOT DEFINED ${_nanopb_optional_var})
+      set(${_nanopb_optional_var} "")
+    endif()
+  endforeach()
+
+  set(CUSTOM_COMMAND_PREFIX "")
   if(MSVC)
     set(CUSTOM_COMMAND_PREFIX call)
   endif()
@@ -389,10 +397,6 @@ function(NANOPB_GENERATE_CPP)
     set(NANOPB_GENERATE_CPP_STANDALONE TRUE)
   endif()
 
-  if(MSVC)
-      unset(CUSTOM_COMMAND_PREFIX)
-  endif()
-
   if(NOT NANOPB_GENERATE_CPP_TARGET)
     if (NANOPB_GENERATE_CPP_STANDALONE)
       set(${SRCS} ${${SRCS}} ${NANOPB_SRCS} PARENT_SCOPE)
@@ -459,16 +463,22 @@ target_compile_features(nanopb PUBLIC c_std_11)
 target_include_directories(nanopb PUBLIC ${NANOPB_INCLUDE_DIRS})
 
 # Find the local protoc Executable
+set(_nanopb_protoc_paths)
+if(PROTOBUF_SRC_ROOT_FOLDER)
+  list(APPEND _nanopb_protoc_paths
+    "${PROTOBUF_SRC_ROOT_FOLDER}/vsprojects/Release"
+    "${PROTOBUF_SRC_ROOT_FOLDER}/vsprojects/Debug")
+endif()
 find_program(PROTOBUF_PROTOC_EXECUTABLE
     NAMES protoc
     DOC "The Google Protocol Buffers Compiler"
     PATHS
-    ${PROTOBUF_SRC_ROOT_FOLDER}/vsprojects/Release
-    ${PROTOBUF_SRC_ROOT_FOLDER}/vsprojects/Debug
+    ${_nanopb_protoc_paths}
     ${NANOPB_SRC_ROOT_FOLDER}/generator-bin
     ${NANOPB_SRC_ROOT_FOLDER}/generator
     NO_DEFAULT_PATH
 )
+unset(_nanopb_protoc_paths)
 
 # Test protoc, try to get version
 execute_process(
