@@ -64,7 +64,11 @@ const pb_byte_t pb_ltype_to_wire_type_map[PB_LTYPE_MASK + 1] =
 // Get the pointer to start of data, based on if the field is a pointer
 static inline void* field_data_base_ptr(const pb_field_iter_t *iter)
 {
-    if (PB_ATYPE(iter->type) == PB_ATYPE_POINTER)
+    if (!iter->pField)
+    {
+        return NULL;
+    }
+    else if (PB_ATYPE(iter->type) == PB_ATYPE_POINTER)
     {
         if (PB_HTYPE(iter->type) != PB_HTYPE_REPEATED &&
             PB_LTYPE(iter->type) == PB_LTYPE_BYTES)
