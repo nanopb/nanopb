@@ -296,8 +296,24 @@ int main()
       TEST(COMPARE_ERRMSG(&stream, "array overflow"));
       TEST(get_alloc_count() == 0);
     }
-
 #endif
+
+    {
+      pb_byte_t input[] = {0x20, 0x01}; /* marker = 1, fixed count fields omitted */
+      pb_decode_ctx_t stream;
+      Message8 msg;
+      Message8 zero = Message8_init_zero;
+
+      COMMENT("Test that omitted static fixarrays of scalars, bytes and strings are cleared");
+
+      memset(&msg, 0x41, sizeof(msg));
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(pb_decode(&stream, Message8_fields, &msg));
+      TEST(msg.has_marker && msg.marker == 1);
+      TEST(memcmp(&msg.values, &zero.values, sizeof(msg.values)) == 0);
+      TEST(memcmp(&msg.data, &zero.data, sizeof(msg.data)) == 0);
+      TEST(memcmp(&msg.names, &zero.names, sizeof(msg.names)) == 0);
+    }
 
     if (status != 0)
         fprintf(stdout, "\n\nSome tests FAILED!\n");
