@@ -1256,13 +1256,16 @@ static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_
                 pb_size_t *size = (pb_size_t*)field->pSize;
                 pb_size_t old_length;
                 pb_size_t allocated_size = *size;
+                pb_size_t max_size = PB_SIZE_MAX;
+
+                if (field->type & PB_TYPE_FLAG_FIXARRAY) max_size = field->array_size;
                 
                 if (!pb_decode_open_substream(ctx, &old_length))
                     return false;
                 
                 while (ctx->bytes_left)
                 {
-                    if (*size == PB_SIZE_MAX)
+                    if (*size >= max_size)
                     {
                         PB_SET_ERROR(ctx, "array overflow");
                         status = false;
@@ -1274,7 +1277,12 @@ static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_
                         // Grow the array size.
                         // This tries to estimate the number of remaining entries to minimize
                         // the number of reallocs needed.
-                        pb_size_t remain = get_packed_array_size(ctx, field);
+                        pb_size_t remain;
+
+                        if (field->type & PB_TYPE_FLAG_FIXARRAY)
+                            remain = max_size - *size;
+                        else
+                            remain = get_packed_array_size(ctx, field);
 
                         if (remain > PB_SIZE_MAX - allocated_size)
                         {
@@ -1324,12 +1332,25 @@ static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_
 
                 if (*size > PB_SIZE_MAX - remain)
                     PB_RETURN_ERROR(ctx, "array overflow");
+
+                pb_size_t to_allocate = *size + remain;
                 
-                if (!pb_allocate_field(ctx, (void**)field->pField, field->data_size, (pb_size_t)(*size + remain)))
+                if (field->type & PB_TYPE_FLAG_FIXARRAY)
+                {
+                    // For fixed count arrays we need to always allocate and initialize to
+                    // the full size. This is because pb_release() and user code will assume
+                    // the full array is present if the array pointer is present.
+                    to_allocate = field->array_size;
+
+                    if (*size + remain > to_allocate)
+                        PB_RETURN_ERROR(ctx, "array overflow");
+                }
+
+                if (!pb_allocate_field(ctx, (void**)field->pField, field->data_size, to_allocate))
                     return false;
             
                 field->pData = *(char**)field->pField + field->data_size * (*size);
-                memset(field->pData, 0, field->data_size * remain);
+                memset(field->pData, 0, field->data_size * (to_allocate - *size));
 
                 while (remain > 0)
                 {
@@ -1921,8 +1942,7 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
             return PB_WALK_EXIT_ERR;
         }
 
-        if (PB_HTYPE(iter->type) == PB_HTYPE_REPEATED &&
-            (iter->pSize == &iter->array_size || iter->pSize == &frame->fixarray_count))
+        if (iter->type & PB_TYPE_FLAG_FIXARRAY)
         {
             // This is a fixed count array
             // There is no count field in the message structure, so the count is tracked
@@ -1977,16 +1997,11 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
             return PB_WALK_EXIT_ERR;
         }
 
-        if (iter->pSize == &frame->fixarray_count)
+        if (iter->type & PB_TYPE_FLAG_FIXARRAY)
         {
-            if (frame->fixarray_count > iter->array_size)
-            {
-                // This can occur for dynamically allocated fixarrays.
-                // It would be better to detect this before the unnecessary memory allocation.
-                PB_SET_ERROR(ctx, "fixed_count mismatch");
-                return PB_WALK_EXIT_ERR;
-            }
-
+            // fixarray_count is switched between "items decoded" and "items remaining"
+            // This permits verifying the total count without reseeking the iterator.
+            PB_OPT_ASSERT(frame->fixarray_count <= iter->array_size);
             frame->fixarray_count = iter->array_size - frame->fixarray_count;
         }
 
@@ -2298,56 +2313,52 @@ static void pb_release_single_field(pb_decode_ctx_t *ctx, pb_field_iter_t *field
         *(pb_tag_t*)field->pSize = 0;
     }
 
-    if (PB_LTYPE(type) == PB_LTYPE_BYTES)
+    if (PB_HTYPE(type) == PB_HTYPE_REPEATED)
     {
-        // Pointer-type bytes fields store the pointer inside pb_bytes_t
-        if (PB_HTYPE(type) == PB_HTYPE_REPEATED)
+        if (*(void**)field->pField != NULL)
         {
-            /* Release entries in repeated bytes array */
-            pb_bytes_t *pItem = *(pb_bytes_t**)field->pField;
-            pb_size_t count = *(pb_size_t*)field->pSize;
-            pb_size_t i;
-            for (i = 0; i < count; i++)
+            // Release array contents for bytes/strings
+            // Submessages have already been released by pb_release_walk_cb()
+            if (PB_LTYPE(type) == PB_LTYPE_BYTES)
             {
-                pb_release_field(ctx, pItem[i].bytes);
-                pItem[i].size = 0;
-                pItem[i].bytes = NULL;
+                pb_bytes_t *pItem = *(pb_bytes_t**)field->pField;
+                pb_size_t count = *(pb_size_t*)field->pSize;
+                pb_size_t i;
+                for (i = 0; i < count; i++)
+                {
+                    pb_release_field(ctx, pItem[i].bytes);
+                    pItem[i].size = 0;
+                    pItem[i].bytes = NULL;
+                }
+            }
+            else if (PB_LTYPE(type) == PB_LTYPE_STRING)
+            {
+                char **pItem = *(char***)field->pField;
+                pb_size_t count = *(pb_size_t*)field->pSize;
+                pb_size_t i;
+                for (i = 0; i < count; i++)
+                {
+                    pb_release_field(ctx, pItem[i]);
+                    pItem[i] = NULL;
+                }
             }
 
-            /* Release the array itself */
-            *(pb_size_t*)field->pSize = 0;
+            // Release the array itself
+            if ((type & PB_TYPE_FLAG_FIXARRAY) == 0)
+                *(pb_size_t*)field->pSize = 0;
+
             pb_release_field(ctx, *(void**)field->pField);
             *(void**)field->pField = field->pData = NULL;
         }
-        else
-        {
-            /* Release pointer stored inside the struct */
-            PB_OPT_ASSERT(field->data_size == sizeof(pb_bytes_t));
-            pb_bytes_t *bytes = (pb_bytes_t*)field->pData;
-            pb_release_field(ctx, bytes->bytes);
-            bytes->size = 0;
-            bytes->bytes = NULL;
-        }
     }
-    else if (PB_HTYPE(type) == PB_HTYPE_REPEATED)
+    else if (PB_LTYPE(type) == PB_LTYPE_BYTES)
     {
-        if (PB_LTYPE(type) == PB_LTYPE_STRING)
-        {
-            /* Release entries in repeated string array */
-            char **pItem = *(char***)field->pField;
-            pb_size_t count = *(pb_size_t*)field->pSize;
-            pb_size_t i;
-            for (i = 0; i < count; i++)
-            {
-                pb_release_field(ctx, pItem[i]);
-                pItem[i] = NULL;
-            }
-        }
-
-        /* Release the array itself */
-        *(pb_size_t*)field->pSize = 0;
-        pb_release_field(ctx, *(void**)field->pField);
-        *(void**)field->pField = field->pData = NULL;
+        // Pointer-type bytes fields store the pointer inside pb_bytes_t
+        PB_OPT_ASSERT(field->data_size == sizeof(pb_bytes_t));
+        pb_bytes_t *bytes = (pb_bytes_t*)field->pData;
+        pb_release_field(ctx, bytes->bytes);
+        bytes->size = 0;
+        bytes->bytes = NULL;
     }
     else
     {

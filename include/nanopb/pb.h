@@ -589,10 +589,11 @@ typedef unsigned char pb_byte_t;
  * These are used in field descriptors to identify the data type
  *
  * Basic information is contained in lowest 8 bits:
- *    Bits 0-3: Scalar type (PB_LTYPE_*)
- *    Bits 4-5: Required/optional/etc. rules (PB_HTYPE_*)
- *    Bits 6-7: Allocation type (PB_ATYPE_*)
- *    Bits 8-10: Reserved
+ *    Bits  0- 3: Scalar type (PB_LTYPE_*)
+ *    Bits  4- 5: Required/optional/etc. rules (PB_HTYPE_*)
+ *    Bits  6- 7: Allocation type (PB_ATYPE_*)
+ *    Bits  8-10: Reserved for future use (available in descriptor)
+ *    Bits 11-15: Flags set by pb_common.c (not available in descriptor)
  */
 typedef uint_least16_t pb_type_t;
 
@@ -656,6 +657,9 @@ typedef uint_least16_t pb_type_t;
 #define PB_ATYPE_POINTER  0x80U
 #define PB_ATYPE_CALLBACK 0x40U
 #define PB_ATYPE_MASK     0xC0U
+
+/**** Special flags set by pb_common.c ****/
+#define PB_TYPE_FLAG_FIXARRAY  0x1000U
 
 #define PB_ATYPE(x) ((x) & PB_ATYPE_MASK)
 #define PB_HTYPE(x) ((x) & PB_HTYPE_MASK)

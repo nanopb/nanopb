@@ -194,6 +194,31 @@ int main()
     }
 #endif
 
+    {
+      pb_byte_t input[] = {0x12, 0x01, 'a', 0x12, 0x01, 'b', 0x12, 0x01, 'c',
+                           0x12, 0x01, 'd', 0x12, 0x01, 'e'};
+      pb_decode_ctx_t stream;
+      Message4 msg = Message4_init_zero;
+
+      COMMENT("Test wrong number of entries in pointer type fixarray");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, 0);
+      TEST(pb_decode(&stream, Message4_fields, &msg));
+      TEST(msg.strings == NULL);
+      pb_release(&stream, Message4_fields, &msg);
+      TEST(get_alloc_count() == 0);
+
+      pb_init_decode_ctx_for_buffer(&stream, input, 3);
+      TEST(!pb_decode(&stream, Message4_fields, &msg));
+      TEST(COMPARE_ERRMSG(&stream, "fixed_count mismatch"));
+      TEST(get_alloc_count() == 0);
+
+      pb_init_decode_ctx_for_buffer(&stream, input, 15);
+      TEST(!pb_decode(&stream, Message4_fields, &msg));
+      TEST(COMPARE_ERRMSG(&stream, "array overflow"));
+      TEST(get_alloc_count() == 0);
+    }
+
     if (status != 0)
         fprintf(stdout, "\n\nSome tests FAILED!\n");
 

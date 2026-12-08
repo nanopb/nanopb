@@ -200,6 +200,7 @@ static bool load_descriptor_values(pb_field_iter_t *iter)
                   PB_ATYPE(iter->type) == PB_ATYPE_POINTER))
         {
             /* Fixed count array */
+            iter->type |= PB_TYPE_FLAG_FIXARRAY;
             iter->pSize = &iter->array_size;
         }
         else
