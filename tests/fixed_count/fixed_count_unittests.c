@@ -219,6 +219,27 @@ int main()
       TEST(get_alloc_count() == 0);
     }
 
+    {
+      pb_byte_t input[] = {0x0a, 0x03, 0x0a, 0x01, 'a'};
+      pb_decode_ctx_t stream;
+      Message5 msg;
+
+      COMMENT("Test static fixarray of submessages with pointer fields");
+
+      memset(&msg, 0xAA, sizeof(msg));
+      pb_init_decode_ctx_for_buffer(&stream, input, 0);
+      TEST(pb_decode(&stream, Message5_fields, &msg));
+      TEST(msg.submsgs[0].str == NULL && msg.submsgs[1].str == NULL);
+      pb_release(&stream, Message5_fields, &msg);
+      TEST(get_alloc_count() == 0);
+
+      memset(&msg, 0xAA, sizeof(msg));
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(!pb_decode(&stream, Message5_fields, &msg));
+      TEST(COMPARE_ERRMSG(&stream, "fixed_count mismatch"));
+      TEST(get_alloc_count() == 0);
+    }
+
     if (status != 0)
         fprintf(stdout, "\n\nSome tests FAILED!\n");
 

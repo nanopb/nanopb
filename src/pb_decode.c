@@ -939,7 +939,12 @@ static pb_walk_retval_t pb_init_static_field(pb_walk_state_t *state)
         /* Set has_field to false. Still initialize the optional field itself also. */
         *(bool*)iter->pSize = false;
     }
-    else if (PB_HTYPE(iter->type) == PB_HTYPE_REPEATED && iter->pSize != &iter->array_size)
+    else if (iter->type & PB_TYPE_FLAG_FIXARRAY)
+    {
+        /* Fixed count array, all items must be initialized */
+        init_data = true;
+    }
+    else if (PB_HTYPE(iter->type) == PB_HTYPE_REPEATED)
     {
         /* REPEATED: Set array count to 0, no need to initialize contents. */
         *(pb_size_t*)iter->pSize = 0;
@@ -972,7 +977,7 @@ static pb_walk_retval_t pb_init_static_field(pb_walk_state_t *state)
         else
         {
             /* Initialize to zeros */
-            memset(iter->pData, 0, (size_t)iter->data_size);
+            memset(iter->pData, 0, (size_t)iter->data_size * (size_t)iter->array_size);
         }
     }
 
