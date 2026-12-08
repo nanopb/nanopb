@@ -1625,8 +1625,7 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
                 return PB_WALK_EXIT_ERR;
 
             field->pData = *(char**)field->pField + field->data_size * (*size);
-            *size += 1;
-            need_init = true;
+            need_init = true; // array size is incremented after init
         }
         else if (!field->pData)
         {
@@ -1652,8 +1651,7 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
         }
 
         field->pData = (char*)field->pField + field->data_size * (*size);
-        *size += 1;
-        need_init = true;
+        need_init = true; // array size is incremented after init
     }
 
     if (PB_HTYPE(field->type) == PB_HTYPE_OPTIONAL && field->pSize != NULL)
@@ -1665,8 +1663,7 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
         pb_tag_t *which_field = (pb_tag_t*)field->pSize;
         if (*which_field != field->tag)
         {
-            need_init = true;
-            *which_field = field->tag;
+            need_init = true; // which_field is set after init
         }
     }
 
@@ -1674,6 +1671,18 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
     {
         // First clear the submessage to zeros
         memset(field->pData, 0, field->data_size);
+
+        // Only set the which_field / field_count after the field has been
+        // initialized. This is so that pb_release() does not accidentally
+        // access uninitialized pointers on error return. See GHSA-5v96-h584-4px4.
+        if (PB_HTYPE(field->type) == PB_HTYPE_REPEATED)
+        {
+            *(pb_size_t*)field->pSize += 1;
+        }
+        else if (PB_HTYPE(field->type) == PB_HTYPE_ONEOF)
+        {
+            *(pb_tag_t*)field->pSize = field->tag;
+        }
 
 #if !PB_NO_DEFAULT_VALUES
         // Check if it has default values to apply

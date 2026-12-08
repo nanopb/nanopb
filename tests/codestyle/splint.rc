@@ -21,6 +21,7 @@
 -compdestroy
 -nullpass
 -nullstate
+-nullderef
 -compdef
 -usereleased
 -temptrans
