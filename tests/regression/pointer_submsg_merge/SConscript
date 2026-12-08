@@ -1,0 +1,10 @@
+# Regression test: a pointer submessage that occurs more than once in the
+# input must be merged like a static submessage, not replaced.
+
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_MALLOC')
+
+env.NanopbProto("merge.proto")
+test = env.Program(["merge.c", "merge.pb.c", env['NANOPB_OBJS']])
+env.RunTest(test)

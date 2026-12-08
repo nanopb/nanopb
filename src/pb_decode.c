@@ -1915,7 +1915,19 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
             }
 #endif
 
-            if (iter->pData)
+            if (PB_ATYPE(iter->type) == PB_ATYPE_POINTER)
+            {
+                // Clear pointer that may have garbage value from another oneof field
+                if (PB_LTYPE(iter->type) == PB_LTYPE_BYTES)
+                {
+                    memset(iter->pField, 0, sizeof(pb_bytes_t));
+                }
+                else
+                {
+                    *(void**)iter->pField = NULL;
+                }
+            }
+            else if (iter->pData)
             {
                 // Clear any data that may have been decoded for another oneof field
                 // that has come before this field.
