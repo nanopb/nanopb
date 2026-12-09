@@ -288,12 +288,12 @@ int main()
 
       pb_init_decode_ctx_for_buffer(&stream, input2, sizeof(input2));
       TEST(!pb_decode(&stream, Message7_fields, &msg));
-      TEST(strcmp(stream.errmsg, "array overflow") == 0);
+      TEST(COMPARE_ERRMSG(&stream, "array overflow"));
       TEST(get_alloc_count() == 0);
 
       pb_init_decode_ctx_for_buffer(&stream, input3, sizeof(input3));
       TEST(!pb_decode(&stream, Message7_fields, &msg));
-      TEST(strcmp(stream.errmsg, "array overflow") == 0);
+      TEST(COMPARE_ERRMSG(&stream, "array overflow"));
       TEST(get_alloc_count() == 0);
     }
 

@@ -338,11 +338,17 @@ static bool test_DelimitedNoinitError()
         SubMessage msg = SubMessage_init_zero;
         pb_decode_ctx_t stream;
         pb_init_decode_ctx_for_buffer(&stream, first, sizeof(first));
+#if PB_NO_DEFAULT_ALLOCATOR
+        stream.allocator = malloc_wrappers_allocator;
+#endif
         stream.flags |= PB_DECODE_CTX_FLAG_DELIMITED;
         TEST(pb_decode(&stream, SubMessage_fields, &msg));
         TEST(get_alloc_count() > 0);
 
         pb_init_decode_ctx_for_buffer(&stream, truncated, sizeof(truncated));
+#if PB_NO_DEFAULT_ALLOCATOR
+        stream.allocator = malloc_wrappers_allocator;
+#endif
         stream.flags |= PB_DECODE_CTX_FLAG_DELIMITED | PB_DECODE_CTX_FLAG_NOINIT;
         TEST(!pb_decode(&stream, SubMessage_fields, &msg));
         TEST(get_alloc_count() == 0);

@@ -990,13 +990,22 @@ static bool expand_and_zero_repeated_field(pb_decode_ctx_t *ctx, pb_field_iter_t
         {
             if (!pb_allocate_field(ctx, ptr, field->data_size, (pb_size_t)(*size + new_entries)))
                 return false;
+
+            field->pData = (char*)*ptr + (size_t)field->data_size * (size_t)(*size);
+            memset(field->pData, 0, (size_t)new_entries * (size_t)field->data_size);
         }
+        else if (*ptr)
+        {
+            field->pData = (char*)*ptr + (size_t)field->data_size * (size_t)(*size);
+        }
+        else
+        {
+            field->pData = NULL;
+        }
+
 #else
         PB_RETURN_ERROR(ctx, "no malloc support");
 #endif
-
-        field->pData = *(char**)field->pField + (size_t)field->data_size * (size_t)(*size);
-        memset(field->pData, 0, (size_t)new_entries * (size_t)field->data_size);
     }
     else
     {
