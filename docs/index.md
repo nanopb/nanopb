@@ -18,6 +18,8 @@ documentation of older releases, see:
 * [Nanopb 0.3.x documentation](https://github.com/nanopb/nanopb/blob/maintenance_0.3/docs/index.rst)
 * [Nanopb 0.4.x documentation](https://github.com/nanopb/nanopb/blob/maintenance_0.4/docs/index.md)
 
+The documentation for 1.0 is available online at [https://nanopb.github.io/](https://nanopb.github.io/).
+
 Overall structure
 -----------------
 

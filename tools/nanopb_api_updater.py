@@ -131,7 +131,7 @@ TSRule('((type_identifier) @node (#eq? @node "pb_field_t"))', 'pb_field_iter_t')
 TSRule('((type_identifier) @node (#eq? @node "pb_istream_t"))', 'pb_decode_ctx_t'),
 
 # pb_decode_ctx_t stream = pb_istream_from_buffer(...)
-# -> pb_init_decode_ctx(&stream, ...)
+# -> pb_init_decode_ctx_for_buffer(&stream, ...)
 TSRule('''(
     (declaration
         type: (type_identifier) @type
@@ -150,7 +150,7 @@ TSRule('''(
     'pb_init_decode_ctx_for_buffer(&{var}, {buf}, {len});'),
 
 # stream = pb_istream_from_buffer(...)
-# -> pb_init_decode_ctx(&stream, ...)
+# -> pb_init_decode_ctx_for_buffer(&stream, ...)
 TSRule('''(
      (assignment_expression
         left: (identifier) @var
@@ -167,7 +167,7 @@ TSRule('''(
 TSRule('((type_identifier) @node (#eq? @node "pb_ostream_t"))', 'pb_encode_ctx_t'),
 
 # pb_encode_ctx_t stream = pb_ostream_from_buffer(...)
-# -> pb_init_encode_ctx(&stream, ...)
+# -> pb_init_encode_ctx_for_buffer(&stream, ...)
 TSRule('''(
     (declaration
         type: (type_identifier) @type
@@ -186,7 +186,7 @@ TSRule('''(
     'pb_init_encode_ctx_for_buffer(&{var}, {buf}, {len});'),
 
 # stream = pb_ostream_from_buffer(...)
-# -> pb_init_encode_ctx(&stream, ...)
+# -> pb_init_encode_ctx_for_buffer(&stream, ...)
 TSRule('''(
      (assignment_expression
         left: (identifier) @var
@@ -283,24 +283,6 @@ RERule(r'^(?P<tab>[ \t]*)(?P<prefix>.*)pb_encode_delimited\((?P<ctx>[^,]+),(?P<a
        r'\g<tab>(\g<ctx>)->flags |= PB_ENCODE_CTX_FLAG_DELIMITED;\n' +
        r'\g<tab>\g<prefix>pb_encode(\g<ctx>,\g<args>)'),
 
-# pb_decode_nullterminated() -> pb_decode() and set flags
-RERule(r'^(?P<tab>[ \t]*)(?P<prefix>.*)pb_decode_nullterminated\(&(?P<ctx>[^,]+),(?P<args>.+)\)',
-       r'\g<tab>\g<ctx>.flags |= PB_DECODE_CTX_FLAG_NULLTERMINATED;\n' +
-       r'\g<tab>\g<prefix>pb_decode(&\g<ctx>,\g<args>)'),
-
-RERule(r'^(?P<tab>[ \t]*)(?P<prefix>.*)pb_decode_nullterminated\((?P<ctx>[^,]+),(?P<args>.+)\)',
-       r'\g<tab>(\g<ctx>)->flags |= PB_DECODE_CTX_FLAG_NULLTERMINATED;\n' +
-       r'\g<tab>\g<prefix>pb_decode(\g<ctx>,\g<args>)'),
-
-# Same for pb_encode_nullterminated()
-RERule(r'^(?P<tab>[ \t]*)(?P<prefix>.*)pb_encode_nullterminated\(&(?P<ctx>[^,]+),(?P<args>.+)\)',
-       r'\g<tab>\g<ctx>.flags |= PB_ENCODE_CTX_FLAG_NULLTERMINATED;\n' +
-       r'\g<tab>\g<prefix>pb_encode(&\g<ctx>,\g<args>)'),
-
-RERule(r'^(?P<tab>[ \t]*)(?P<prefix>.*)pb_encode_nullterminated\((?P<ctx>[^,]+),(?P<args>.+)\)',
-       r'\g<tab>(\g<ctx>)->flags |= PB_ENCODE_CTX_FLAG_NULLTERMINATED;\n' +
-       r'\g<tab>\g<prefix>pb_encode(\g<ctx>,\g<args>)'),
-
 # pb_decode_noinit() -> pb_decode() and set flags
 RERule(r'^(?P<tab>[ \t]*)(?P<prefix>.*)pb_decode_noinit\(&(?P<ctx>[^,]+),(?P<args>.+)\)',
        r'\g<tab>\g<ctx>.flags |= PB_DECODE_CTX_FLAG_NOINIT;\n' +
@@ -312,12 +294,10 @@ RERule(r'^(?P<tab>[ \t]*)(?P<prefix>.*)pb_decode_noinit\((?P<ctx>[^,]+),(?P<args
 
 # PB_DECODE flags to PB_DECODE_CTX flags
 TSRule('((identifier) @node (#eq? @node "PB_DECODE_DELIMITED"))',       'PB_DECODE_CTX_FLAG_DELIMITED'),
-TSRule('((identifier) @node (#eq? @node "PB_DECODE_NULLTERMINATED"))',  'PB_DECODE_CTX_FLAG_NULLTERMINATED'),
 TSRule('((identifier) @node (#eq? @node "PB_DECODE_NOINIT"))',          'PB_DECODE_CTX_FLAG_NOINIT'),
 
 # PB_ENCODE flags to PB_ENCODE_CTX flags
 TSRule('((identifier) @node (#eq? @node "PB_ENCODE_DELIMITED"))',       'PB_ENCODE_CTX_FLAG_DELIMITED'),
-TSRule('((identifier) @node (#eq? @node "PB_ENCODE_NULLTERMINATED"))',  'PB_ENCODE_CTX_FLAG_NULLTERMINATED'),
 
 # pb_decode_ex() -> pb_decode() and set flags
 RERule(r'^(?P<tab>[ \t]*)(?P<prefix>.*)pb_decode_ex\(&(?P<ctx>[^,]+),(?P<args>.+),\s*(?P<flags>[^\)]+)\s*\)',

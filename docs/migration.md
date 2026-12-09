@@ -20,7 +20,8 @@ version that compatibility is aimed for. Use `PB_API_VERSION_v0_4` for
 nanopb-0.4 compatibility, and `PB_API_VERSION_LATEST` or
 `PB_API_VERSION_v1_0` for new code.
 
-**Required actions:** Define `PB_API_VERSION` or use [tools/nanopb_api_updater.py](../tools/nanopb_api_updater.py) to update old code.
+**Required actions:** Preferrably use [tools/nanopb_api_updater.py](../tools/nanopb_api_updater.py) to update old code.
+If that is not possible, you can define `PB_API_VERSION` to simplify porting.
 
 ### Directory layout reorganized
 
@@ -62,7 +63,7 @@ the number of bytes successfully read, which simplifies EOF handling. For output
 stream callbacks the only difference is used of `pb_size_t` instead of `size_t` in argument.
 
 **Required actions:** Update any custom input stream callbacks to follow the specification
-given in `pb_decode.h` comments.
+given in `pb_decode.h` comments and [stream callback documentation](reference_pb_decode_h.md#stream-callback).
 
 ### pb_field_t is now pb_field_iter_t in field callback signature
 

@@ -240,29 +240,25 @@ the callback function when it gets to the specific field in the message.
 Your code can then handle the field in custom ways, for example decode
 the data piece-by-piece and store to filesystem.
 
-The [pb_callback_t](reference_pb_h.md#pb-callback-t) structure contains a
-function pointer and a `void` pointer called `arg` you can use for
-passing data to the callback. If the function pointer is NULL, the field
-will be skipped. A pointer to the `arg` is passed to the function, so
-that it can modify it and retrieve the value.
+It is recommended to read
+[Google Protobuf Encoding Specification](https://developers.google.com/protocol-buffers/docs/encoding)
+to better understand the low-level protobuf encoding that the callbacks process.
+
+The implementation of callbacks has evolved over the years. Currently
+there are three supported callback mechanisms:
+
+* **Context-bound callbacks**: A single callback function is given in `pb_decode_ctx_t` or `pb_encode_ctx_t` and handles all callback-type fields.
+* **Name-bound callbacks**: Callback function has a defined name such as `MyMessage_callback()` which is bound at compile time and handles all callback fields within the message.
+* **Struct-bound callbacks (deprecated)**: Callback function is defined in a `pb_callback_t` inside the message structure. This causes problems with `oneof` fields and has been prone to security bugs in the past.
+
+The feature disable macros `PB_NO_CONTEXT_FIELD_CALLBACK`, `PB_NO_NAME_FIELD_CALLBACK` and `PB_NO_STRUCT_FIELD_CALLBACK` can be used to disable unnecessary methods to save code size.
 
 The actual behavior of the callback function is different in encoding
 and decoding modes. In encoding mode, the callback is called once and
 should write out everything, including field tags. In decoding mode, the
 callback is called repeatedly for every data item.
 
-To write more complex field callbacks, it is recommended to read the
-[Google Protobuf Encoding Specification](https://developers.google.com/protocol-buffers/docs/encoding).
-
-### Encoding callbacks
-
-    bool (*encode)(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg);
-
-|            |                                                                    |
-| ---------- | ------------------------------------------------------------------ |
-| `stream`   | Output stream to write to                                          |
-| `field`    | Iterator for the field currently being encoded or decoded.         |
-| `arg`      | Pointer to the `arg` field in the `pb_callback_t` structure.       |
+### General rules for encoding callbacks
 
 When encoding, the callback should write out complete fields, including
 the wire type and field number tag. It can write as many or as few
@@ -275,81 +271,110 @@ to encode a repeated field as a packed array, you must call
 [pb_encode_tag](reference_pb_encode_h.md#pb-encode-tag) instead to specify a
 wire type of `PB_WT_STRING`.
 
-If the callback is used in a submessage, it will be called multiple
-times during a single call to [pb_encode](reference_pb_encode_h.md#pb-encode). In
-this case, it must produce the same amount of data every time. If the
-callback is directly in the main message, it is called only once.
+If the callback is used in a submessage and encoding target is not a memory buffer,
+the callback will be called multiple times during a single call to `pb_encode()` in order to calculate submessage size prefixes.
+In this case, it must produce the same amount of data every time, or the encoding process will error out.
+When `pb_init_encode_ctx_for_buffer()` is used or the callback is on the top level, it is called only once.
 
-This callback writes out a dynamically sized string:
+### General rules for decoding callbacks
 
-    bool write_string(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
-    {
-        char *str = get_string_from_somewhere();
-        if (!pb_encode_tag_for_field(stream, field))
-            return false;
-
-        return pb_encode_string(stream, (uint8_t*)str, strlen(str));
-    }
-
-### Decoding callbacks
-
-    bool (*decode)(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg);
-
-|            |                                                                    |
-| ---------- | ------------------------------------------------------------------ |
-| `stream`   | Input stream to read from                                          |
-| `field`    | Iterator for the field currently being encoded or decoded.         |
-| `arg`      | Pointer to the `arg` field in the `pb_callback_t` structure.       |
-
-When decoding, the callback receives a length-limited substring that
+When decoding, the callback receives a length-limited context that
 reads the contents of a single field. The field tag has already been
 read. For `string` and `bytes`, the length value has already been
-parsed, and is available at `stream->bytes_left`.
+parsed, and is available at `ctx->bytes_left`.
 
 The callback will be called multiple times for repeated fields. For
 packed fields, you can either read multiple values until the stream
-ends, or leave it to [pb_decode](reference_pb_decode_h.md#pb-decode) to call your
+ends, or leave it to `pb_decode()` to call your
 function over and over until all values have been read.
 
-This callback reads multiple integers and prints them:
+### Context-bound callbacks
 
-    bool read_ints(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
+The field callbacks functions are set as part of `pb_decode_ctx_t` and `pb_encode_ctx_t` structures:
+
+    typedef bool (*pb_encode_ctx_field_callback_t)(pb_encode_ctx_t *ctx, const pb_field_iter_t *field);
+    pb_encode_ctx_field_callback_t field_callback;
+    void *field_callback_state;
+
+    typedef bool (*pb_decode_ctx_field_callback_t)(pb_decode_ctx_t *ctx, const pb_field_iter_t *field);
+    pb_decode_ctx_field_callback_t field_callback;
+    void *field_callback_state;
+
+The callback should check which fields it wants to handle.
+For unhandled fields, return `true` to continue processing.
+
+    bool my_encode_callback(pb_encode_ctx_t *stream, const pb_field_iter_t *field)
     {
-        while (stream->bytes_left)
+        if (field->descriptor == &SubMessage_msg &&
+            field->tag == SubMessage_stringvalue_tag)
         {
-            uint64_t value;
-            if (!pb_decode_varint(stream, &value))
-                return false;
-            printf("%lld\n", value);
+            char *str = "Hello world!";
+            return pb_encode_tag_for_field(stream, field) &&
+                   pb_encode_string(stream, (uint8_t*)str, strlen(str));
         }
+
         return true;
     }
 
-### Function name bound callbacks
+The `field_callback_state` pointer in the context can be used to pass custom data to the field callback.
+Additionally, the generator option `callback_datatype` can be used to generate custom field types inside the message struct, which can
+then be accessed at `field->pData`. By default this generates name-bound callbacks, so to use context-bound callbacks you
+need to additionally specify `name_bound_callbacks = false`.
 
-    bool MyMessage_callback(pb_decode_ctx_t *istream, pb_encode_ctx_t *ostream, const pb_field_iter_t *field);
+See [tests/callbacks/encode_ctx_callbacks.c](../tests/callbacks/encode_ctx_callbacks.c) and
+[tests/callbacks/decode_ctx_callbacks.c](../tests/callbacks/decode_ctx_callbacks.c) for examples of context-bound field callbacks.
 
-|            |                                                                    |
-| ---------- | ------------------------------------------------------------------ |
-| `istream`  | Input stream to read from, or NULL if called in encoding context.  |
-| `ostream`  | Output stream to write to, or NULL if called in decoding context.  |
-| `field`    | Iterator for the field currently being encoded or decoded.         |
+### Name-bound callbacks
 
-Storing function pointer in `pb_callback_t` fields inside
-the message requires extra storage space and is often cumbersome. As an
-alternative, the generator options `callback_function` and
-`callback_datatype` can be used to bind a callback function
-based on its name.
+When the `callback_datatype` or `callback_function` generator options are given, the generator automatically
+creates a prototype for a callback function for each message:
 
-Typically this feature is used by setting `callback_datatype` to e.g. `void\*` or even a struct type used to store encoded or decoded data.
-The generator will automatically set `callback_function` to `MessageName_callback` and produce a prototype for it in generated `.pb.h`.
-By implementing this function in your own code, you will receive callbacks for fields without having to separately set function pointers.
+    extern bool MyMessage_callback(pb_decode_ctx_t *istream, pb_encode_ctx_t *ostream, const pb_field_iter_t *field);
 
-If you want to use function name bound callbacks for some fields and
-`pb_callback_t` for other fields, you can call
-`pb_default_field_callback` from the message-level
-callback. It will then read a function pointer from
-`pb_callback_t` and call it.
+Typically this feature is used by setting `callback_datatype` to e.g. `void\*` or even a struct type used to store encoded or decoded data. This can then be accessed at `field->pData`.
+
+The callback should check which fields it wants to handle.
+For unhandled fields, return `true` to continue processing.
+If you want to mix struct-bound and name-bound callbacks, you can call `pb_default_field_callback()` for unhandled fields.
+
+    bool MyMessage_callback(pb_decode_ctx_t *istream, pb_encode_ctx_t *ostream, const pb_field_iter_t *field)
+    {
+        if (!ostream) return true; // Only encode callbacks implemented here
+
+        if (field->tag == SubMessage_stringvalue_tag)
+        {
+            char *str = "Hello world!";
+            return pb_encode_tag_for_field(stream, field) &&
+                   pb_encode_string(stream, (uint8_t*)str, strlen(str));
+        }
+
+        return true;
+    }
+
+See [tests/callbacks/encode_name_callbacks.c](../tests/callbacks/encode_name_callbacks.c) and
+[tests/callbacks/decode_name_callbacks.c](../tests/callbacks/decode_name_callbacks.c) for examples of name-bound field callbacks.
+
+### Struct-bound callbacks
+
+The oldest field callback implementation in nanopb uses a `pb_callback_t` structure which is stored in the message:
+
+    struct pb_callback_s {
+        union {
+            bool (*decode)(pb_decode_ctx_t *ctx, const pb_field_iter_t *field, void **arg);
+            bool (*encode)(pb_encode_ctx_t *ctx, const pb_field_iter_t *field, void * const *arg);
+        } funcs;
+        void *arg;
+    };
+
+The callback function pointers are set prior to calling `pb_decode()` or `pb_encode()`.
+The `arg` pointer can be used to pass custom data to the callbacks.
+
+Struct-bound callbacks have a fundamental design problem.
+Because the function pointers are stored inside the message struct, they are not easily accessible when `oneof` or `repeated` fields are used.
+Any buffer overflow issues in user or nanopb code are also more likely to result in exploitable security issues when function pointers may get overwritten.
+
+See [tests/callbacks/encode_struct_callbacks.c](../tests/callbacks/encode_struct_callbacks.c) and
+[tests/callbacks/decode_struct_callbacks.c](../tests/callbacks/decode_struct_callbacks.c) for examples of struct-bound field callbacks.
 
 ## Message descriptor
 
