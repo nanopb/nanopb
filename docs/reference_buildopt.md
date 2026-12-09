@@ -99,6 +99,10 @@ available.
 * `PB_NO_FIXED_COUNT`: Disable support for `fixed_count` and `fixed_length`
 generator options. Compiler error will occur if they are used.
 
+* `PB_NO_REQUIRED_FIELD_CHECK`: Do not check that required fields are
+present. Only affects error detection, decoding of valid messages
+is unaffected.
+
 ## Platform-specific options
 
 Some embedded platforms have special limitations, which can require

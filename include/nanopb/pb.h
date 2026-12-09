@@ -194,6 +194,13 @@
 #define PB_NO_FIXED_COUNT PB_MINIMAL
 #endif
 
+// PB_NO_REQUIRED_FIELD_CHECK: Do not check that required fields are
+// present. Only affects error detection, decoding of valid messages
+// is unaffected.
+#ifndef PB_NO_REQUIRED_FIELD_CHECK
+#define PB_NO_REQUIRED_FIELD_CHECK PB_MINIMAL
+#endif
+
 /*********************************************************************
  * Platform feature options.                                         *
  *                                                                   *
@@ -348,8 +355,12 @@
 // This is only used for calculating the initial stack allocation.
 // At runtime, memory is allocated based on actual number of required
 // fields in each message.
+#if !PB_NO_REQUIRED_FIELD_CHECK
 #ifndef PB_MAX_REQUIRED_FIELDS
 #define PB_MAX_REQUIRED_FIELDS 64
+#endif
+#else
+#define PB_MAX_REQUIRED_FIELDS 0
 #endif
 
 /******************************************************************

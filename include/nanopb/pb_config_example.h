@@ -128,6 +128,12 @@
 
 // #define PB_NO_FIXED_COUNT PB_MINIMAL
 
+// PB_NO_REQUIRED_FIELD_CHECK: Do not check that required fields are
+// present. Only affects error detection, decoding of valid messages
+// is unaffected.
+
+// #define PB_NO_REQUIRED_FIELD_CHECK PB_MINIMAL
+
 /*********************************************************************
  * Platform feature options.                                         *
  *                                                                   *

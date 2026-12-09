@@ -1467,21 +1467,32 @@ static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_
 
 static inline pb_walk_stacksize_t stacksize_for_msg(const pb_msgdesc_t *msgdesc)
 {
-    // Round upwards the needed number of bytes to store required_field_count bits
     pb_walk_stacksize_t stacksize = sizeof(pb_decode_walk_stackframe_t);
+
+#if !PB_NO_REQUIRED_FIELD_CHECK
+    // Round upwards the needed number of bytes to store required_field_count bits
     stacksize += (pb_walk_stacksize_t)((msgdesc->required_field_count + CHAR_BIT - 1) / CHAR_BIT);
+#else
+    PB_UNUSED(msgdesc);
+#endif
+
     return stacksize;
 }
 
 static void set_required_field_present(pb_walk_state_t *state)
 {
+#if !PB_NO_REQUIRED_FIELD_CHECK
     unsigned char *req_array = (unsigned char*)state->stack + sizeof(pb_decode_walk_stackframe_t);
     pb_fieldidx_t idx = state->iter.required_field_index;
     req_array[idx / CHAR_BIT] = (unsigned char)(req_array[idx / CHAR_BIT] | (1 << (idx % CHAR_BIT)));
+#else
+    PB_UNUSED(state);
+#endif
 }
 
 static bool check_all_required_fields_present(pb_walk_state_t *state)
 {
+#if !PB_NO_REQUIRED_FIELD_CHECK
     unsigned char *req_array = (unsigned char*)state->stack + sizeof(pb_decode_walk_stackframe_t);
     pb_fieldidx_t count = state->iter.descriptor->required_field_count;
 
@@ -1506,6 +1517,9 @@ static bool check_all_required_fields_present(pb_walk_state_t *state)
             return false;
         }
     }
+#else
+    PB_UNUSED(state);
+#endif
 
     return true;
 }
