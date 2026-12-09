@@ -188,6 +188,12 @@
 #define PB_NO_DEFAULT_VALUES PB_MINIMAL
 #endif
 
+// PB_NO_FIXED_COUNT: Disable support for fixed_count and fixed_length
+// generator options. Compiler error will occur if they are used.
+#ifndef PB_NO_FIXED_COUNT
+#define PB_NO_FIXED_COUNT PB_MINIMAL
+#endif
+
 /*********************************************************************
  * Platform feature options.                                         *
  *                                                                   *
@@ -631,11 +637,15 @@ typedef uint_least16_t pb_type_t;
  * The field contains a pointer to pb_extension_t */
 #define PB_LTYPE_EXTENSION 0x0AU
 
+#if !PB_NO_FIXED_COUNT
 /* Byte array with inline, pre-allocated byffer.
  * data_size is the length of the inline, allocated buffer.
  * This differs from PB_LTYPE_BYTES by defining the element as
  * pb_byte_t[data_size] rather than pb_bytes_array_t. */
-#define PB_LTYPE_FIXED_LENGTH_BYTES 0x0BU
+#   define PB_LTYPE_FIXED_LENGTH_BYTES 0x0BU
+#else
+#   define PB_LTYPE_FIXED_LENGTH_BYTES ERROR_FIXED_LENGTH_BYTES_SUPPORT_DISABLED
+#endif
 
 /* Number of declared LTYPES */
 #define PB_LTYPES_COUNT 0x0CU
@@ -647,7 +657,6 @@ typedef uint_least16_t pb_type_t;
 #define PB_HTYPE_OPTIONAL 0x10U
 #define PB_HTYPE_SINGULAR 0x10U
 #define PB_HTYPE_REPEATED 0x20U
-#define PB_HTYPE_FIXARRAY 0x20U
 #define PB_HTYPE_ONEOF    0x30U
 #define PB_HTYPE_MASK     0x30U
 
@@ -659,7 +668,18 @@ typedef uint_least16_t pb_type_t;
 #define PB_ATYPE_MASK     0xC0U
 
 /**** Special flags set by pb_common.c ****/
-#define PB_TYPE_FLAG_FIXARRAY  0x1000U
+
+#if !PB_NO_FIXED_COUNT
+// Array type with constant number of entries. Value aliases
+// PB_HTYPE_REPEATED, distinguished by PB_TYPE_FLAG_FIXARRAY
+#   define PB_HTYPE_FIXARRAY 0x20U
+#   define PB_TYPE_FLAG_FIXARRAY  0x1000U
+#else
+// Defining the type flag to 0 effectively optimizes away
+// any checks conditional on it.
+#   define PB_HTYPE_FIXARRAY ERROR_FIXARRAY_SUPPORT_DISABLED
+#   define PB_TYPE_FLAG_FIXARRAY  0x0000U
+#endif
 
 #define PB_ATYPE(x) ((x) & PB_ATYPE_MASK)
 #define PB_HTYPE(x) ((x) & PB_HTYPE_MASK)

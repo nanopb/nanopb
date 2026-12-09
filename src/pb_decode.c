@@ -47,7 +47,10 @@ static bool checkreturn decode_static_field(pb_decode_ctx_t *ctx, pb_wire_type_t
 static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_field_iter_t *field);
 static bool checkreturn pb_dec_bytes(pb_decode_ctx_t *ctx, const pb_field_iter_t *field);
 static bool checkreturn pb_dec_string(pb_decode_ctx_t *ctx, const pb_field_iter_t *field);
+
+#if !PB_NO_FIXED_COUNT
 static bool checkreturn pb_dec_fixed_length_bytes(pb_decode_ctx_t *ctx, const pb_field_iter_t *field);
+#endif
 
 #if !PB_NO_MALLOC
 static pb_size_t get_packed_array_size(const pb_decode_ctx_t *ctx, const pb_field_iter_t *field);
@@ -86,6 +89,7 @@ typedef struct {
     // Flags for this recursion level
     uint_least16_t flags;
 
+#if !PB_NO_FIXED_COUNT
     // Tracking for fixed count repeated fields.
     // This can handle at most one fixarray that is unpacked and
     // unordered among other (non-fixarray) fields.
@@ -94,6 +98,7 @@ typedef struct {
     // of items remaining.
     pb_tag_t fixarray_tag;
     pb_size_t fixarray_count;
+#endif
 
     // Array of (descriptor->required_field_count / 8) bytes is stored
     // after the end of this structure. It is equivalent to a flexible
@@ -833,10 +838,12 @@ static pb_size_t get_packed_array_size(const pb_decode_ctx_t *ctx, const pb_fiel
     {
         result = ctx->bytes_left / 8;
     }
+#if !PB_NO_FIXED_COUNT
     else if (field->type & PB_TYPE_FLAG_FIXARRAY)
     {
         result = field->array_size;
     }
+#endif
     else
     {
 #if !PB_NO_STREAM_CALLBACK
@@ -1232,8 +1239,10 @@ static bool checkreturn decode_basic_field(pb_decode_ctx_t *ctx, pb_field_iter_t
         case PB_LTYPE_STRING:
             return pb_dec_string(ctx, field);
 
+#if !PB_NO_FIXED_COUNT
         case PB_LTYPE_FIXED_LENGTH_BYTES:
             return pb_dec_fixed_length_bytes(ctx, field);
+#endif
 
         default:
             PB_RETURN_ERROR(ctx, "invalid field type");
@@ -1966,6 +1975,7 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
             return PB_WALK_EXIT_ERR;
         }
 
+#if !PB_NO_FIXED_COUNT
         if (iter->type & PB_TYPE_FLAG_FIXARRAY)
         {
             // This is a fixed count array
@@ -1992,6 +2002,7 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
 
             iter->pSize = &frame->fixarray_count;
         }
+#endif
 
         pb_walk_retval_t retval = PB_WALK_NEXT_ITEM;
 
@@ -2022,6 +2033,7 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
             return PB_WALK_EXIT_ERR;
         }
 
+#if !PB_NO_FIXED_COUNT
         if (iter->type & PB_TYPE_FLAG_FIXARRAY)
         {
             // fixarray_count is switched between "items decoded" and "items remaining"
@@ -2029,6 +2041,7 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
             PB_OPT_ASSERT(frame->fixarray_count <= iter->array_size);
             frame->fixarray_count = iter->array_size - frame->fixarray_count;
         }
+#endif
 
         if (retval != PB_WALK_NEXT_ITEM)
         {
@@ -2048,11 +2061,13 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
         return PB_WALK_EXIT_ERR;
     }
 
+#if !PB_NO_FIXED_COUNT
     if (frame->fixarray_count > 0)
     {
         PB_SET_ERROR(ctx, "fixed_count mismatch");
         return PB_WALK_EXIT_ERR;
     }
+#endif
 
     return PB_WALK_OUT;
 }
@@ -2690,6 +2705,7 @@ static bool checkreturn pb_dec_string(pb_decode_ctx_t *ctx, const pb_field_iter_
     return true;
 }
 
+#if !PB_NO_FIXED_COUNT
 static bool checkreturn pb_dec_fixed_length_bytes(pb_decode_ctx_t *ctx, const pb_field_iter_t *field)
 {
     pb_size_t size;
@@ -2709,6 +2725,7 @@ static bool checkreturn pb_dec_fixed_length_bytes(pb_decode_ctx_t *ctx, const pb
 
     return pb_read(ctx, (pb_byte_t*)field->pData, field->data_size);
 }
+#endif
 
 #if PB_CONVERT_DOUBLE_FLOAT
 bool pb_decode_double_as_float(pb_decode_ctx_t *ctx, float *dest)

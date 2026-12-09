@@ -123,6 +123,11 @@
 
 // #define PB_NO_DEFAULT_VALUES PB_MINIMAL
 
+// PB_NO_FIXED_COUNT: Disable support for fixed_count and fixed_length
+// generator options. Compiler error will occur if they are used.
+
+// #define PB_NO_FIXED_COUNT PB_MINIMAL
+
 /*********************************************************************
  * Platform feature options.                                         *
  *                                                                   *

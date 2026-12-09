@@ -35,11 +35,14 @@ PB_STATIC_ASSERT( \
     PB_LTYPE_BYTES              == 6 && \
     PB_LTYPE_STRING             == 7 && \
     PB_LTYPE_SUBMESSAGE         == 8 && \
-    PB_LTYPE_SUBMSG_W_CB        == 9  && \
-    PB_LTYPE_EXTENSION          == 10 && \
-    PB_LTYPE_FIXED_LENGTH_BYTES == 11, \
+    PB_LTYPE_SUBMSG_W_CB        == 9 && \
+    PB_LTYPE_EXTENSION          == 10, \
     PB_LTYPE_ARRAY_WRONG_ORDER
 )
+
+#if !PB_NO_FIXED_COUNT
+PB_STATIC_ASSERT(PB_LTYPE_FIXED_LENGTH_BYTES == 11, PB_LTYPE_ARRAY_WRONG_ORDER)
+#endif
 
 const pb_byte_t pb_ltype_to_wire_type_map[PB_LTYPE_MASK + 1] =
 {
@@ -199,6 +202,10 @@ static bool load_descriptor_values(pb_field_iter_t *iter)
                  (PB_ATYPE(iter->type) == PB_ATYPE_STATIC ||
                   PB_ATYPE(iter->type) == PB_ATYPE_POINTER))
         {
+#if PB_NO_FIXED_COUNT
+            PB_OPT_ASSERT(false); // Compiled without fixed count array support
+#endif
+
             /* Fixed count array */
             iter->type |= PB_TYPE_FLAG_FIXARRAY;
             iter->pSize = &iter->array_size;

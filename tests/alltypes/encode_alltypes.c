@@ -39,7 +39,10 @@ int main(int argc, char **argv)
         strcpy(alltypes.req_submsg.substuff1, "1016");
         alltypes.req_submsg.substuff2 = 1016;
         alltypes.req_enum = MyEnum_Truth;
+
+#if !PB_NO_FIXED_COUNT
         memcpy(alltypes.req_fbytes, "1019", 4);
+#endif
         
         alltypes.rep_int32_count = 5; alltypes.rep_int32[4] = -2001;
         alltypes.rep_int64_count = 5; alltypes.rep_int64[4] = -2002;
@@ -70,11 +73,13 @@ int main(int argc, char **argv)
         alltypes.rep_enum_count = 5; alltypes.rep_enum[4] = MyEnum_Truth;
         alltypes.rep_emptymsg_count = 5;
         
+#if !PB_NO_FIXED_COUNT
         alltypes.rep_fbytes_count = 5;
         memcpy(alltypes.rep_fbytes[4], "2019", 4);
         
         alltypes.rep_farray[4] = 2040;
         alltypes.rep_farray2[2] = 2095;
+#endif
 
         alltypes.req_limits.int32_min  = INT32_MIN;
         alltypes.req_limits.int32_max  = INT32_MAX;
@@ -148,8 +153,11 @@ int main(int argc, char **argv)
         alltypes.has_opt_enum = true;
         alltypes.opt_enum = MyEnum_Truth;
         alltypes.has_opt_emptymsg = true;
+
+#if !PB_NO_FIXED_COUNT
         alltypes.has_opt_fbytes = true;
         memcpy(alltypes.opt_fbytes, "3059", 4);
+#endif
 
         alltypes.which_oneof = AllTypes_oneof_msg1_tag;
         strcpy(alltypes.oneof.oneof_msg1.substuff1, "4059");

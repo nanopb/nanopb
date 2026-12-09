@@ -96,6 +96,9 @@ defined using the pb_callback_t mechanism.
 of field default values. MyMessage_init_default macro is still
 available.
 
+* `PB_NO_FIXED_COUNT`: Disable support for `fixed_count` and `fixed_length`
+generator options. Compiler error will occur if they are used.
+
 ## Platform-specific options
 
 Some embedded platforms have special limitations, which can require

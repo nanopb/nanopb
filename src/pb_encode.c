@@ -421,8 +421,10 @@ static bool checkreturn encode_basic_field(pb_encode_ctx_t *ctx, const pb_field_
         case PB_LTYPE_STRING:
             return pb_enc_string(ctx, field);
 
+#if !PB_NO_FIXED_COUNT
         case PB_LTYPE_FIXED_LENGTH_BYTES:
             return pb_encode_string(ctx, (const pb_byte_t*)field->pData, field->data_size);
+#endif
 
         case PB_LTYPE_SUBMESSAGE:
         case PB_LTYPE_SUBMSG_W_CB:
@@ -473,8 +475,10 @@ static bool field_present(const pb_field_iter_t *field)
             case PB_LTYPE_STRING:
                 return *(const char*)field->pData != '\0';
 
+#if !PB_NO_FIXED_COUNT
             case PB_LTYPE_FIXED_LENGTH_BYTES:
                 return field->data_size != 0;
+#endif
 
             case PB_LTYPE_SUBMESSAGE:
             case PB_LTYPE_SUBMSG_W_CB:

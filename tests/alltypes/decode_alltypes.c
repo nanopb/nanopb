@@ -62,7 +62,10 @@ bool check_alltypes(pb_decode_ctx_t *stream, int mode)
         TEST(alltypes.req_submsg.substuff2 == 1016);
         TEST(alltypes.req_submsg.substuff3 == 3);
         TEST(alltypes.req_enum == MyEnum_Truth);
+
+#if !PB_NO_FIXED_COUNT
         TEST(memcmp(alltypes.req_fbytes, "1019", 4) == 0);
+#endif
         
         TEST(alltypes.rep_int32_count == 5 && alltypes.rep_int32[4] == -2001 && alltypes.rep_int32[0] == 0);
         TEST(alltypes.rep_int64_count == 5 && alltypes.rep_int64[4] == -2002 && alltypes.rep_int64[0] == 0);
@@ -93,12 +96,15 @@ bool check_alltypes(pb_decode_ctx_t *stream, int mode)
         
         TEST(alltypes.rep_enum_count == 5 && alltypes.rep_enum[4] == MyEnum_Truth && alltypes.rep_enum[0] == MyEnum_Zero);
         TEST(alltypes.rep_emptymsg_count == 5);
+
+#if !PB_NO_FIXED_COUNT
         TEST(alltypes.rep_fbytes_count == 5);
         TEST(alltypes.rep_fbytes[0][0] == 0 && alltypes.rep_fbytes[0][3] == 0);
         TEST(memcmp(alltypes.rep_fbytes[4], "2019", 4) == 0);
 
         TEST(alltypes.rep_farray[0] == 0 && alltypes.rep_farray[4] == 2040);
         TEST(alltypes.rep_farray2[0] == 0 && alltypes.rep_farray2[2] == 2095);
+#endif
 
         TEST(alltypes.req_limits.int32_min  == INT32_MIN);
         TEST(alltypes.req_limits.int32_max  == INT32_MAX);
@@ -173,8 +179,11 @@ bool check_alltypes(pb_decode_ctx_t *stream, int mode)
         TEST(alltypes.has_opt_enum     == false);
         TEST(alltypes.opt_enum == MyEnum_Second);
         TEST(alltypes.has_opt_emptymsg == false);
+
+#if !PB_NO_FIXED_COUNT
         TEST(alltypes.has_opt_fbytes == false);
         TEST(memcmp(alltypes.opt_fbytes, "4059", 4) == 0);
+#endif
 
         TEST(alltypes.which_oneof == 0);
 
@@ -225,8 +234,11 @@ bool check_alltypes(pb_decode_ctx_t *stream, int mode)
         TEST(alltypes.has_opt_enum      == true);
         TEST(alltypes.opt_enum == MyEnum_Truth);
         TEST(alltypes.has_opt_emptymsg  == true);
+
+#if !PB_NO_FIXED_COUNT
         TEST(alltypes.has_opt_fbytes == true);
         TEST(memcmp(alltypes.opt_fbytes, "3059", 4) == 0);
+#endif
 
         TEST(alltypes.which_oneof == AllTypes_oneof_msg1_tag);
         TEST(strcmp(alltypes.oneof.oneof_msg1.substuff1, "4059") == 0);
@@ -284,8 +296,11 @@ bool check_alltypes(pb_decode_ctx_t *stream, int mode)
         
         TEST(alltypes.rep_enum_count == 0);
         TEST(alltypes.rep_emptymsg_count == 0);
+
+#if !PB_NO_FIXED_COUNT
         TEST(alltypes.rep_fbytes_count == 0);
         TEST(alltypes.rep_farray[0] == 0 && alltypes.rep_farray[4] == 0);
+#endif
     
         TEST(alltypes.has_opt_int32     == false);
         TEST(alltypes.has_opt_int64     == false);
@@ -308,7 +323,10 @@ bool check_alltypes(pb_decode_ctx_t *stream, int mode)
         TEST(alltypes.has_opt_submsg    == false);
         TEST(alltypes.has_opt_enum      == false);
         TEST(alltypes.has_opt_emptymsg  == false);
+
+#if !PB_NO_FIXED_COUNT
         TEST(alltypes.has_opt_fbytes == false);
+#endif
 
         TEST(alltypes.which_oneof == 0);
 
