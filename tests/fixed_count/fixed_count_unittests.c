@@ -240,6 +240,37 @@ int main()
       TEST(get_alloc_count() == 0);
     }
 
+    {
+      pb_byte_t input[] = {0x12, 0x01, 'a', 0x12, 0x01, 'b', 0x12, 0x01, 'c', 0x12, 0x01, 'd',
+                           0x0a, 0x02, 0x08, 0x01, 0x0a, 0x02, 0x08, 0x01, 0x0a, 0x02, 0x08, 0x01,
+                           0x0a, 0x02, 0x08, 0x01, 0x0a, 0x02, 0x08, 0x01,
+                           0x12, 0x01, 'e', 0x12, 0x01, 'f', 0x12, 0x01, 'g', 0x12, 0x01, 'h'};
+      pb_decode_ctx_t stream;
+      Message4 msg = Message4_init_zero;
+
+      COMMENT("Test pointer fixarray decoded again after another fixed count field");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(!pb_decode(&stream, Message4_fields, &msg));
+      TEST(COMPARE_ERRMSG(&stream, "array overflow"));
+      TEST(get_alloc_count() == 0);
+    }
+
+    {
+      pb_byte_t input[] = {0x0a, 0x0a, 0x0a, 0x03, 0x0a, 0x01, 'a', 0x0a, 0x03, 0x0a, 0x01, 'b',
+                           0x0a, 0x0a, 0x0a, 0x03, 0x0a, 0x01, 'c', 0x0a, 0x03, 0x0a, 0x01, 'd'};
+      pb_decode_ctx_t stream;
+      Message6 msg = Message6_init_zero;
+
+      COMMENT("Test static fixarray of submessages in a merged submessage");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(pb_decode(&stream, Message6_fields, &msg));
+      TEST(strcmp(msg.msg.submsgs[0].str, "c") == 0 && strcmp(msg.msg.submsgs[1].str, "d") == 0);
+      pb_release(&stream, Message6_fields, &msg);
+      TEST(get_alloc_count() == 0);
+    }
+
     if (status != 0)
         fprintf(stdout, "\n\nSome tests FAILED!\n");
 

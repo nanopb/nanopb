@@ -41,6 +41,7 @@
  * Declarations internal to this file *
  **************************************/
 
+static bool checkreturn expand_and_zero_repeated_field(pb_decode_ctx_t *ctx, pb_field_iter_t *field, pb_size_t new_entries);
 static bool checkreturn decode_basic_field(pb_decode_ctx_t *ctx, pb_field_iter_t *field);
 static bool checkreturn decode_static_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_field_iter_t *field);
 static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_field_iter_t *field);
@@ -832,6 +833,10 @@ static pb_size_t get_packed_array_size(const pb_decode_ctx_t *ctx, const pb_fiel
     {
         result = ctx->bytes_left / 8;
     }
+    else if (field->type & PB_TYPE_FLAG_FIXARRAY)
+    {
+        result = field->array_size;
+    }
     else
     {
 #if !PB_NO_STREAM_CALLBACK
@@ -919,7 +924,87 @@ static pb_size_t get_array_size(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, 
 
     return count;
 }
+
 #endif
+
+// Check that the size of a repeated field to check that it can store 'new_entries' more than currently.
+// Space for the new entries is memset() to zero.
+// On successful return, field->pData points to first new entry.
+// This function does not increment pSize, but checks that it can be done without overflow.
+//
+// For pointer fields, this function handles allocating space for the new entries.
+static bool expand_and_zero_repeated_field(pb_decode_ctx_t *ctx, pb_field_iter_t *field, pb_size_t new_entries)
+{
+    pb_size_t *size = (pb_size_t*)field->pSize;
+    bool is_fixarray = ((field->type & PB_TYPE_FLAG_FIXARRAY) != 0);
+
+    if (*size > PB_SIZE_MAX - new_entries)
+    {
+        PB_RETURN_ERROR(ctx, "too many array entries");
+    }
+
+    if ((*size + new_entries > field->array_size) &&
+        (PB_ATYPE(field->type) != PB_ATYPE_POINTER || is_fixarray))
+    {
+        PB_RETURN_ERROR(ctx, "array overflow");
+    }
+
+    if (PB_ATYPE(field->type) == PB_ATYPE_POINTER)
+    {
+#if !PB_NO_MALLOC
+        void **ptr = (void**)field->pField;
+
+        if (is_fixarray)
+        {
+            if (*size == 0 && *ptr != NULL)
+            {
+                // The fixed array has already been allocated, but it is getting repeated.
+                // To avoid losing track of existing pointers, error out the decoding.
+                // This is correct as per normal protobuf rules, where repeated arrays get
+                // combined and would thus overflow the fixed array count. However, non-pointer
+                // fixed count arrays instead get replaced in nanopb because it currently
+                // cannot detect if they occur multiple times.
+                PB_RETURN_ERROR(ctx, "array overflow");
+            }
+            else if (*size == 0 && new_entries > 0)
+            {
+                // Fixed count arrays must always allocate the full number of entries on the
+                // first time they are encoutered.
+                new_entries = field->array_size;
+            }
+            else
+            {
+                // Nothing to do, fits within existing allocation
+                new_entries = 0;
+            }
+        }
+
+        if (new_entries > 0)
+        {
+            if (!pb_allocate_field(ctx, ptr, field->data_size, (pb_size_t)(*size + new_entries)))
+                return false;
+        }
+#else
+        PB_RETURN_ERROR(ctx, "no malloc support");
+#endif
+
+        field->pData = *(char**)field->pField + (size_t)field->data_size * (size_t)(*size);
+        memset(field->pData, 0, (size_t)new_entries * (size_t)field->data_size);
+    }
+    else
+    {
+        field->pData = (char*)field->pField + (size_t)field->data_size * (size_t)(*size);
+
+        // Note: static fixed count arrays are memset already in pb_init_static_field() and must
+        // not be memset again, because that could overwrite pointers.
+        if (!is_fixarray)
+        {
+            memset(field->pData, 0, (size_t)new_entries * (size_t)field->data_size);
+        }
+    }
+
+    return true;
+}
 
 /*************************
  * Field initialization  *
@@ -1193,6 +1278,7 @@ static bool checkreturn decode_static_field(pb_decode_ctx_t *ctx, pb_wire_type_t
 
                 if (ctx->bytes_left != 0)
                     PB_RETURN_ERROR(ctx, "array overflow");
+
                 if (!pb_decode_close_substream(ctx, old_length))
                     return false;
 
@@ -1201,11 +1287,11 @@ static bool checkreturn decode_static_field(pb_decode_ctx_t *ctx, pb_wire_type_t
             else
             {
                 /* Repeated field */
-                pb_size_t *size = (pb_size_t*)field->pSize;
-                field->pData = (char*)field->pField + field->data_size * (*size);
+                if (!expand_and_zero_repeated_field(ctx, field, 1))
+                    return false;
 
-                if ((*size)++ >= field->array_size)
-                    PB_RETURN_ERROR(ctx, "array overflow");
+                pb_size_t *size = (pb_size_t*)field->pSize;
+                *size += 1;
 
                 return decode_basic_field(ctx, field);
             }
@@ -1261,57 +1347,29 @@ static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_
                 pb_size_t *size = (pb_size_t*)field->pSize;
                 pb_size_t old_length;
                 pb_size_t allocated_size = *size;
-                pb_size_t max_size = PB_SIZE_MAX;
 
-                if (field->type & PB_TYPE_FLAG_FIXARRAY) max_size = field->array_size;
-                
                 if (!pb_decode_open_substream(ctx, &old_length))
                     return false;
                 
                 while (ctx->bytes_left)
                 {
-                    if (*size >= max_size)
-                    {
-                        PB_SET_ERROR(ctx, "array overflow");
-                        status = false;
-                        break;
-                    }
-
-                    if (*size + 1 > allocated_size)
+                    if (*size >= allocated_size)
                     {
                         // Grow the array size.
                         // This tries to estimate the number of remaining entries to minimize
                         // the number of reallocs needed.
-                        pb_size_t remain;
+                        pb_size_t remain = get_packed_array_size(ctx, field);
 
-                        if (field->type & PB_TYPE_FLAG_FIXARRAY)
-                            remain = max_size - *size;
-                        else
-                            remain = get_packed_array_size(ctx, field);
-
-                        if (remain > PB_SIZE_MAX - allocated_size)
-                        {
-                            PB_SET_ERROR(ctx, "array overflow");
-                            status = false;
-                            break;
-                        }
-                        else
-                        {
-                            allocated_size += remain;
-                        }
-                        
-                        if (!pb_allocate_field(ctx, (void**)field->pField, field->data_size, allocated_size))
+                        if (!expand_and_zero_repeated_field(ctx, field, remain))
                         {
                             status = false;
                             break;
                         }
+
+                        allocated_size += remain;
                     }
 
                     /* Decode the array entry */
-                    PB_OPT_ASSERT(*(char**)field->pField != NULL);
-                    field->pData = *(char**)field->pField + field->data_size * (*size);
-
-                    memset(field->pData, 0, field->data_size);
                     if (!decode_basic_field(ctx, field))
                     {
                         status = false;
@@ -1319,6 +1377,7 @@ static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_
                     }
                     
                     (*size)++;
+                    field->pData = (char*)field->pData + field->data_size;
                 }
 
                 if (!pb_decode_close_substream(ctx, old_length))
@@ -1335,27 +1394,8 @@ static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_
                 pb_size_t *size = (pb_size_t*)field->pSize;
                 pb_size_t remain = get_array_size(ctx, wire_type, field);
 
-                if (*size > PB_SIZE_MAX - remain)
-                    PB_RETURN_ERROR(ctx, "array overflow");
-
-                pb_size_t to_allocate = *size + remain;
-                
-                if (field->type & PB_TYPE_FLAG_FIXARRAY)
-                {
-                    // For fixed count arrays we need to always allocate and initialize to
-                    // the full size. This is because pb_release() and user code will assume
-                    // the full array is present if the array pointer is present.
-                    to_allocate = field->array_size;
-
-                    if (*size + remain > to_allocate)
-                        PB_RETURN_ERROR(ctx, "array overflow");
-                }
-
-                if (!pb_allocate_field(ctx, (void**)field->pField, field->data_size, to_allocate))
+                if (!expand_and_zero_repeated_field(ctx, field, remain))
                     return false;
-            
-                field->pData = *(char**)field->pField + field->data_size * (*size);
-                memset(field->pData, 0, field->data_size * (to_allocate - *size));
 
                 while (remain > 0)
                 {
@@ -1381,6 +1421,7 @@ static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_
                         if (new_tag != field->tag || new_wt != wire_type)
                         {
                             // Shouldn't happen
+                            PB_OPT_ASSERT(false);
                             PB_RETURN_ERROR(ctx, "wrong tag");
                         }
 
@@ -1633,51 +1674,30 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
 
     bool need_init = false;
 
-    if (PB_ATYPE(field->type) == PB_ATYPE_POINTER)
+    if (PB_HTYPE(field->type) == PB_HTYPE_REPEATED)
+    {
+        if (!expand_and_zero_repeated_field(ctx, field, 1))
+            return PB_WALK_EXIT_ERR;
+
+        *(pb_size_t*)field->pSize += 1;
+        need_init = true;
+    }
+    else if (!field->pData)
     {
 #if !PB_NO_MALLOC
-        // Allocate memory for a pointer field
-        if (PB_HTYPE(field->type) == PB_HTYPE_REPEATED)
-        {
-            pb_size_t *size = (pb_size_t*)field->pSize;
-
-            if (*size > PB_SIZE_MAX - 1)
-            {
-                PB_SET_ERROR(ctx, "array overflow");
-                return PB_WALK_EXIT_ERR;
-            }
-
-            if (!pb_allocate_field(ctx, (void**)field->pField, field->data_size, (pb_size_t)(*size + 1)))
-                return PB_WALK_EXIT_ERR;
-
-            field->pData = *(char**)field->pField + field->data_size * (*size);
-            need_init = true; // array size is incremented after init
-        }
-        else if (!field->pData)
+        if (PB_ATYPE(field->type) == PB_ATYPE_POINTER)
         {
             if (!pb_allocate_field(ctx, (void**)field->pField, field->data_size, 1))
                 return PB_WALK_EXIT_ERR;
 
             field->pData = *(void**)field->pField;
+            memset(field->pData, 0, field->data_size);
             need_init = true;
         }
 #else
         PB_SET_ERROR(ctx, "no malloc support");
         return PB_WALK_EXIT_ERR;
 #endif
-    }
-    else if (PB_HTYPE(field->type) == PB_HTYPE_REPEATED)
-    {
-        // Increment count of a repeated field
-        pb_size_t *size = (pb_size_t*)field->pSize;
-        if (*size >= field->array_size)
-        {
-            PB_SET_ERROR(ctx, "array overflow");
-            return PB_WALK_EXIT_ERR;
-        }
-
-        field->pData = (char*)field->pField + field->data_size * (*size);
-        need_init = true; // array size is incremented after init
     }
 
     if (PB_HTYPE(field->type) == PB_HTYPE_OPTIONAL && field->pSize != NULL)
@@ -1689,27 +1709,14 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
         pb_tag_t *which_field = (pb_tag_t*)field->pSize;
         if (*which_field != field->tag)
         {
-            need_init = true; // which_field is set after init
+            memset(field->pData, 0, field->data_size);
+            *(pb_tag_t*)field->pSize = field->tag;
+            need_init = true;
         }
     }
 
     if (need_init)
     {
-        // First clear the submessage to zeros
-        memset(field->pData, 0, field->data_size);
-
-        // Only set the which_field / field_count after the field has been
-        // initialized. This is so that pb_release() does not accidentally
-        // access uninitialized pointers on error return. See GHSA-5v96-h584-4px4.
-        if (PB_HTYPE(field->type) == PB_HTYPE_REPEATED)
-        {
-            *(pb_size_t*)field->pSize += 1;
-        }
-        else if (PB_HTYPE(field->type) == PB_HTYPE_ONEOF)
-        {
-            *(pb_tag_t*)field->pSize = field->tag;
-        }
-
 #if !PB_NO_DEFAULT_VALUES
         // Check if it has default values to apply
         // The default values will get applied recursively, and normal
@@ -1968,6 +1975,7 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
             {
                 if (frame->fixarray_count > 0)
                 {
+                    // Decoding of previous fixed count array was not finished
                     PB_SET_ERROR(ctx, "fixed_count mismatch");
                     return PB_WALK_EXIT_ERR;
                 }
