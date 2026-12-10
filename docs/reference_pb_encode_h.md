@@ -127,24 +127,9 @@ It is used to share the `pb_walk()` stack when user callbacks recursively call `
 
 #### Stream callback
 
-The stream callback is a user-provided function, which takes encoded data from nanopb
-and writes it to some external communication interface such as network, serial port or filesystem.
-
-    bool my_stream_write_callback(pb_encode_ctx_t *ctx, const pb_byte_t *buf, pb_size_t count);
-
-The callback should write exactly `count` bytes from `buf` to the external interface.
-Value of `count` is at most `ctx->max_size - ctx->bytes_written`.
-
-The callback should return `true` on success and `false` on IO errors.
-Error return will cause encoding to abort.
-The callback can optionally set `ctx->errmsg` using `PB_RETURN_ERROR()`, otherwise `pb_write()` will set it to `"io error"`.
-
-The callback can use `stream_callback_state` member variable to store your own data.
-Alternatively you can [extend the structure](concepts.md#extensible-structures) to add your own fields.
-
-The context variables such as `bytes_written` are updated by `pb_write()` after the callback returns.
-
-There is an example of a custom stream callback in [examples/network_server/common.c](../examples/network_server/common.c).
+Stream callback function can be used if the message is too large to fit in available RAM.
+Nanopb will repeatedly call it to write pieces of the input message to the output.
+See [pb_encode_ctx_write_callback_t](#pb_encode_ctx_write_callback_t).
 
 #### Error message
 
@@ -264,6 +249,36 @@ For sizing streams, only `bytes_written` is incremented.
 
 For callback streams, the data may be either copied to a temporary buffer or passed directly to the stream callback function. If a temporary buffer was provided, calling `pb_flush_write_buffer()` is needed to make sure the data will be passed to the callback function after a manual `pb_write()` call. The `pb_encode()` automatically flushes the buffer at the end of the message.
 
+### pb_encode_ctx_write_callback_t
+
+The stream callback is a user-provided function, which takes encoded data from nanopb
+and writes it to some external communication interface such as network, serial port or filesystem.
+
+    typedef bool (*pb_encode_ctx_write_callback_t)(pb_encode_ctx_t *ctx,
+        const pb_byte_t *buf, pb_size_t count);
+
+|                      |                                                        |
+|----------------------|--------------------------------------------------------|
+| ctx                  | The context pointer that was passed to `pb_encode()`
+| buf                  | Memory buffer for data that is being written out
+| count                | Number of bytes to write
+| *returns*            | True on success, false on IO error
+
+The callback should write exactly `count` bytes from `buf` to the external interface.
+Value of `count` is at most `ctx->max_size - ctx->bytes_written`.
+
+The callback should return `true` on success and `false` on IO errors.
+Error return will cause encoding to abort.
+The callback can optionally set `ctx->errmsg` using `PB_RETURN_ERROR()`, otherwise `pb_write()` will set it to `"io error"`.
+
+The callback can use `stream_callback_state` member variable to store your own data.
+Alternatively you can [extend the structure](concepts.md#extensible-structures) to add your own fields.
+
+The context variables such as `bytes_written` are updated by `pb_write()` after the callback returns.
+
+There are examples of a custom stream callback in [examples/network_server/common.c](../examples/network_server/common.c)
+and [tests/common/test_helpers.h](../tests/common/test_helpers.h).
+
 ## Manual field encoding
 
 The functions with names `pb_encode_<datatype>` are used for encoding single
@@ -294,6 +309,32 @@ Writing packed arrays is a little bit more involved: you need to use `pb_encode_
 
 > [!IMPORTANT]
 > See [Google Protobuf Encoding Format Documentation](https://protobuf.dev/programming-guides/encoding/) for background information on the Protobuf wire format.
+
+### pb_encode_ctx_field_callback_t
+Field callback function can be provided by the user code to customize the encoding of specific fields.
+There are several ways to set field callbacks (see [field callbacks](concepts.md#field-callbacks)),
+of which `pb_encode_ctx_field_callback_t` is used for context-bound callbacks:
+
+    typedef bool (*pb_encode_ctx_field_callback_t)(pb_encode_ctx_t *ctx,
+        const pb_field_iter_t *field);
+
+|                      |                                                        |
+|----------------------|--------------------------------------------------------|
+| ctx                  | Context pointer that was passed to `pb_encode()`
+| field                | Information on current field that is being encoded
+| *returns*            | True on success or unknown field, false on encoding error.
+
+The user code for the callback uses the information in `field` to determine what to do.
+Some important fields in `pb_field_iter_t` are:
+
+|                      |                                                        |
+|----------------------|--------------------------------------------------------|
+| field->descriptor    | Which message is being encoded? Check e.g. `field->descriptor == &MyMessage_msg`
+| field->tag           | Which field is being encoded? Check e.g. `field->tag == MyMessage_myfield_tag`
+| field->message       | Pointer to the whole message structure.
+| field->pData         | Pointer to the associated field in message structure.
+
+See [tests/callbacks/encode_ctx_callbacks.c](../tests/callbacks/encode_ctx_callbacks.c) for examples of context-bound field callbacks.
 
 ### pb_encode_tag
 

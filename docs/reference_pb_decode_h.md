@@ -218,25 +218,9 @@ It is used to share the `pb_walk()` stack when user callbacks recursively call `
 
 #### Stream callback
 
-The stream callback is a user-provided function, which reads data from some external communication
-interface such as network, serial port or filesystem. Nanopb will then decode this data.
-
-    pb_size_t my_stream_read_callback(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count);
-
-The callback should read up to `count` bytes into `buf` from the external source, and return the number of bytes read.
-Value of `count` is always smaller than `PB_SIZE_MAX` and at most `ctx->bytes_left`.
-Any return value less than `count` is interpreted as end-of-stream.
-
-On errors, return `PB_READ_ERROR`. This will cause decoding to abort.
-You can optionally set `ctx->errmsg` using `PB_SET_ERROR()`.
-Otherwise `pb_read()` will set it to `"io error"`.
-
-The callback can use `stream_callback_state` member variable to store your own data.
-Alternatively you can [extend the structure](concepts.md#extensible-structures) to add your own fields.
-
-The context variables such as `bytes_left` are updated by `pb_read()` after the callback returns.
-
-There is an example of a custom stream callback in [examples/network_server/common.c](../examples/network_server/common.c).
+Stream callback function can be used if the message is too large to fit in available RAM.
+Nanopb will repeatedly call it to read pieces of the input message before parsing them.
+See [pb_decode_ctx_read_callback_t](#pb_decode_ctx_read_callback_t).
 
 #### Error message
 
@@ -303,7 +287,7 @@ The length of the message data must be known beforehand.
 > [!NOTE]
 > `msglen` is not the length of the buffer, it must be the length of actual message data.
 > Protobuf messages contain no indication of where the message ends, so the length must be known
-> by other means.
+> by other means. See [message framing](proto_features.md#framing).
 
 ### pb_init_decode_ctx_for_callback
 
@@ -353,6 +337,39 @@ End of stream is signalled by `stream->bytes_left` being zero after `pb_read()` 
 
 For callback streams, any data in the temporary buffer is returned first, and the stream callback is called for any remaining requested `count`. The `pb_read()` call never puts data into the temporary buffer. The buffer is only filled internally at points where the remaining length of a protobuf element is known.
 
+### pb_decode_ctx_read_callback_t
+
+The stream callback is a user-provided function, which reads data from some external communication
+interface such as network, serial port or filesystem. Nanopb will then decode this data.
+
+    typedef pb_size_t (*pb_decode_ctx_read_callback_t)(pb_decode_ctx_t *ctx,
+        pb_byte_t *buf, pb_size_t count);
+
+|                      |                                                        |
+|----------------------|--------------------------------------------------------|
+| ctx                  | The context pointer that was passed to `pb_decode()`
+| buf                  | Destination memory buffer for data that is read
+| count                | Number of bytes to read
+| *returns*            | Number of bytes read or `PB_READ_ERROR`.
+
+
+The callback should read up to `count` bytes into `buf` from the external source, and return the number of bytes read.
+Value of `count` is always smaller than `PB_SIZE_MAX` and at most `ctx->bytes_left`.
+Any return value less than `count` is interpreted as end-of-stream.
+
+On errors, return `PB_READ_ERROR`. This will cause decoding to abort.
+You can optionally set `ctx->errmsg` using `PB_SET_ERROR()`.
+Otherwise `pb_read()` will set it to `"io error"`.
+
+The callback can use `stream_callback_state` member variable to store your own data.
+Alternatively you can [extend the structure](concepts.md#extensible-structures) to add your own fields.
+
+The context variables such as `bytes_left` are updated by `pb_read()` after the callback returns.
+When decoding submessages, `bytes_left` will be shorter than the full length of the stream.
+
+There are examples of custom stream callbacks in [examples/network_server/common.c](../examples/network_server/common.c)
+and [tests/common/test_helpers.h](../tests/common/test_helpers.h).
+
 ## Manual field decoding
 
 The functions with names `pb_decode_<datatype>` are used for decoding single fields manually.
@@ -373,6 +390,32 @@ Finally, for decoding submessages in a callback, use `pb_decode()` and pass it t
 
 > [!IMPORTANT]
 > See [Google Protobuf Encoding Format Documentation](https://protobuf.dev/programming-guides/encoding/) for background information on the Protobuf wire format.
+
+### pb_decode_ctx_field_callback_t
+Field callback function can be provided by the user code to customize the decoding of specific fields.
+There are several ways to set field callbacks (see [field callbacks](concepts.md#field-callbacks)),
+of which `pb_decode_ctx_field_callback_t` is used for context-bound callbacks:
+
+    typedef bool (*pb_decode_ctx_field_callback_t)(pb_decode_ctx_t *ctx,
+        const pb_field_iter_t *field);
+
+|                      |                                                        |
+|----------------------|--------------------------------------------------------|
+| ctx                  | Context pointer that was passed to `pb_decode()`
+| field                | Information on current field that is being decoded
+| *returns*            | True on success or unknown field, false on decoding error.
+
+The user code for the callback uses the information in `field` to determine what to do.
+Some important fields in `pb_field_iter_t` are:
+
+|                      |                                                        |
+|----------------------|--------------------------------------------------------|
+| field->descriptor    | Which message is being parsed? Check e.g. `field->descriptor == &MyMessage_msg`
+| field->tag           | Which field is being parsed? Check e.g. `field->tag == MyMessage_myfield_tag`
+| field->message       | Pointer to the whole message structure.
+| field->pData         | Pointer to the associated field in message structure.
+
+See [tests/callbacks/decode_ctx_callbacks.c](../tests/callbacks/decode_ctx_callbacks.c) for examples of context-bound field callbacks.
 
 ### pb_decode_tag
 

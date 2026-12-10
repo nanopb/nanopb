@@ -164,6 +164,8 @@ This simplifies building shared libraries, where ABI compatibility relies on a c
 Features can be disabled individually, or `PB_MINIMAL` can be defined to disable all features by default.
 In that case, individual features can be enabled by defining e.g. `PB_NO_STREAM_CALLBACK` to 0.
 
+Build configuration can now be done in a separate `pb_config.h` file, if preferred.
+
 ## Disabling recursion and function pointers
 
 The original design of nanopb relied heavily on recursion and function pointers.

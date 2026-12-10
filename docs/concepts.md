@@ -1,13 +1,21 @@
 # Nanopb: Basic concepts
 
-The things outlined here are the underlying concepts of the nanopb
-design.
+The nanopb library design is based on the following basic concepts:
 
-## Proto files
+1. **[Protobuf schema files](#protobuf-schema-files):** Defines the message types, portable across all protobuf libraries.
+2. **[Streams](#streams):** Encoded message data can be either stored in a memory buffer, or written/read directly from a custom stream callback function.
+3. **[Memory allocation](#memory-allocation):** Nanopb prefers static memory allocation, but supports dynamic allocation.
+4. **[Field callbacks](#field-callbacks):** Field callbacks provide low-level access to message data for direct processing, making it possible to handle messages larger than what fit in available RAM.
+5. **[Extensible structures](#extensible-structures)**: Nanopb structures can be extended to store custom data for callbacks.
+6. **[Return values and error handling](#return-values-and-error-handling):** Nanopb uses boolean return type for functions and optional error message variable.
+7. **[Static assertions](#static-assertions):** Compile-time checking of data type bounds.
+8. **[Message descriptors](#message-descriptors):** Nanopb's internal representation of data layout in the structures.
 
-All Protocol Buffers implementations use .proto files to describe the
-message format. The point of these files is to be a portable interface
-description language.
+## Protobuf schema files
+
+All [Protocol Buffers](https://protobuf.dev/) implementations use `.proto` files to describe the
+message format. The point of these files is to be a portable interface description language.
+The encoded message format is compatible between all libraries, even if they run on different platforms.
 
 ### Compiling .proto files for nanopb
 
@@ -17,14 +25,23 @@ Nanopb comes with a Python script to generate `.pb.c` and
     user@host:~$ nanopb/generator/nanopb_generator.py message.proto
     Writing to message.pb.h and message.pb.c
 
-Internally this script uses Google `protoc` to parse the
-input file. If you do not have it available, you may receive an error
-message. You can install either `grpcio-tools` Python
-package using `pip`, or the `protoc` compiler
-itself from `protobuf-compiler` distribution package.
-Generally the Python package is recommended, because nanopb requires
-protoc version 3.6 or newer to support all features, and some distributions come with an older
-version.
+Internally this script uses Google `protoc` to parse the input file.
+If you do not have it available, you may receive an error message.
+See [installation.md](installation.md) for installation instructions.
+
+### Generated C structures
+
+For each message type in the `.proto` file, nanopb_generator defines a C structure in the `.pb.h` file:
+
+    message MyMessage {
+        required int32 myfield = 1;
+    }
+
+becomes
+
+    typedef struct MyMessage {
+        int32_t myfield;
+    } MyMessage;
 
 ### Modifying generator behaviour
 
@@ -40,193 +57,42 @@ an .options file with the same name as your .proto file:
     # Foo.options
     Foo.name max_size:16
 
-For more information on this, see the [Proto file
-options](reference_generator.md#proto-file-options) section in the reference
-manual.
+See [Generator options](reference_generator.md) and [Supported protobuf features](proto_features.md) for more information.
 
 ## Streams
 
-Nanopb uses streams for accessing the data in encoded format. The stream
-abstraction is very lightweight, and consists of a structure
-(`pb_encode_ctx_t` or `pb_decode_ctx_t`) which contains a pointer to a
-callback function.
+Simplest way to process protobuf messages is to store the encoded message in a memory buffer.
+If the messages being processed are large or the system is very limited in RAM, an alternative
+is to read or write the messages directly from an external device using a stream callback function.
 
-There are a few generic rules for callback functions:
+The input or output streams are part of the context types `pb_decode_ctx_t` and `pb_encode_ctx_t`.
+To provide a custom input stream callback, use `pb_init_decode_ctx_for_callback()` for initialization.
+Nanopb will then call your function every time it needs to read data during decoding.
+Similarly `pb_init_encode_ctx_for_callback()` takes a callback function pointer for writing out the encoded message data.
 
-1)  Return false on IO errors. The encoding or decoding process will
-    abort immediately.
-2)  Use state to store your own data, such as a file descriptor.
-3)  `bytes_written` and `bytes_left` are updated by pb_write and
-    pb_read.
-4)  Your callback may be used with substreams. In this case
-    `bytes_left`, `bytes_written` and `max_size` have smaller values
-    than the original stream. Don't use these values to calculate
-    pointers.
-5)  Always read or write the full requested length of data. For example,
-    POSIX `recv()` needs the `MSG_WAITALL` parameter to accomplish
-    this.
+See [pb_decode_ctx_read_callback_t](reference_pb_decode_h.md#pb_decode_ctx_read_callback_t) and
+[pb_encode_ctx_write_callback_t](reference_pb_encode_h.md#pb_encode_ctx_write_callback_t) for details on the stream callback functions.
 
-### Output streams
+## Memory allocation
 
-    struct _pb_encode_ctx_t
-    {
-       bool (*callback)(pb_encode_ctx_t *stream, const uint8_t *buf, size_t count);
-       void *state;
-       size_t max_size;
-       size_t bytes_written;
-    };
+Embedded systems often prefer static allocation when possible.
+The main benefit is in systems with low amount of RAM memory, where issues such as memory fragmentation could cause unexpected failures at runtime.
+Static allocation allows verifying memory availability at compile time.
 
-The `callback` for output stream may be NULL, in which case the stream
-simply counts the number of bytes written. In this case, `max_size` is
-ignored.
+To permit message structures to be statically allocated, nanopb provides [generator options](reference_generator.md) for specifying the maximum size and count of e.g. string and array fields.
 
-Otherwise, if `bytes_written` + bytes_to_be_written is larger than
-`max_size`, pb_write returns false before doing anything else. If you
-don\'t want to limit the size of the stream, pass SIZE_MAX.
+For larger systems and more complex messages, dynamic allocation may be preferred.
+Nanopb 1.0 enables dynamic allocation support by default unless `PB_NO_MALLOC` is set.
 
-**Example 1:**
+By default dynamic memory is managed using `pb_realloc()` and `pb_free()`, which map to libc `realloc()` and `free()` by default.
+Optionally `pb_allocator_t` in `pb_decode_ctx_t` can be used to specify a custom allocator before calling `pb_decode()`.
 
-This is the way to get the size of the message without storing it
-anywhere:
+Nanopb tries to determine the final size of arrays at decode time, but that is not always possible.
+When necessary, `realloc()` is used to resize an existing allocation when new entries are added.
+Some memory allocators support resizing existing allocations, while others always make a new allocation and copy the old data.
+Nanopb works with any standards-compliant `realloc()` implementation, but performance is better if in-place resizing of allocations is supported.
 
-    Person myperson = ...;
-    pb_encode_ctx_t sizestream = {0};
-    pb_encode(&sizestream, Person_fields, &myperson);
-    printf("Encoded size is %d\n", sizestream.bytes_written);
-
-**Example 2:**
-
-Writing to stdout:
-
-    bool callback(pb_encode_ctx_t `stream, const uint8_t `buf, size_t count)
-    {
-       FILE *file = (FILE*) stream->state;
-       return fwrite(buf, 1, count, file) == count;
-    }
-
-    pb_encode_ctx_t stdoutstream = {&callback, stdout, SIZE_MAX, 0};
-
-### Input streams
-
-For input streams, there is one extra rule:
-
-6)  You don't need to know the length of the message in advance. After
-    getting EOF error when reading, set `bytes_left` to 0 and return
-    `false`. `pb_decode()` will detect this and if the EOF was in a proper
-    position, it will return true.
-
-Here is the structure:
-
-    struct _pb_decode_ctx_t
-    {
-       bool (*callback)(pb_decode_ctx_t *stream, uint8_t *buf, size_t count);
-       void *state;
-       size_t bytes_left;
-    };
-
-The `callback` must always be a function pointer. `Bytes_left` is an
-upper limit on the number of bytes that will be read. You can use
-SIZE_MAX if your callback handles EOF as described above.
-
-**Example:**
-
-This function binds an input stream to stdin:
-
-    bool callback(pb_decode_ctx_t *stream, uint8_t *buf, size_t count)
-    {
-       FILE *file = (FILE*)stream->state;
-       bool status;
-
-       if (buf == NULL)
-       {
-           while (count-- && fgetc(file) != EOF);
-           return count == 0;
-       }
-
-       status = (fread(buf, 1, count, file) == count);
-
-       if (feof(file))
-           stream->bytes_left = 0;
-
-       return status;
-    }
-
-    pb_decode_ctx_t stdinstream = {&callback, stdin, SIZE_MAX};
-
-## Data types
-
-Most Protocol Buffers datatypes have directly corresponding C datatypes,
-such as `int32` is `int32_t`, `float` is `float` and `bool` is `bool`. However, the
-variable-length datatypes are more complex:
-
-1)  Strings, bytes and repeated fields of any type map to callback
-    functions by default.
-2)  If there is a special option `(nanopb).max_length` or `(nanopb).max_size` specified in the
-    .proto file, string maps to null-terminated char array and bytes map
-    to a structure containing a char array and a size field.
-3)  If `(nanopb).fixed_length` is set to `true` and
-    `(nanopb).max_size` is also set, then bytes map to an inline byte
-    array of fixed size.
-4)  If there is a special option `(nanopb).max_count` specified on a
-    repeated field, it maps to an array of whatever type is being
-    repeated. Another field will be created for the actual number of
-    entries stored.
-5)  If `(nanopb).fixed_count` is set to `true` and
-    `(nanopb).max_count` is also set, the field for the actual number
-    of entries will not by created as the count is always assumed to be
-    max count.
-
-### Examples of .proto specifications vs. generated structure
-
-**Simple integer field:**\
-.proto: `int32 age = 1;`\
-.pb.h: `int32_t age;`
-
-**String with unknown length:**\
-.proto: `string name = 1;`\
-.pb.h: `pb_callback_t name;`
-
-**String with known maximum length:**\
-.proto: `string name = 1 [(nanopb).max_length = 40];`\
-.pb.h: `char name[41];`
-
-**Repeated string with unknown count:**\
-.proto: `repeated string names = 1;`\
-.pb.h: `pb_callback_t names;`
-
-**Repeated string with known maximum count and size:**\
-.proto: `repeated string names = 1 [(nanopb).max_length = 40, (nanopb).max_count = 5];`\
-.pb.h: `size_t names_count;` `char names[5][41];`
-
-**Bytes field with known maximum size:**\
-.proto: `bytes data = 1 [(nanopb).max_size = 16];`\
-.pb.h: `PB_BYTES_ARRAY_T(16) data;`, where the struct contains `{pb_size_t size; pb_byte_t bytes[n];}`
-
-**Bytes field with fixed length:**\
-.proto: `bytes data = 1 [(nanopb).max_size = 16, (nanopb).fixed_length = true];`\
-.pb.h: `pb_byte_t data[16];`
-
-**Repeated integer array with known maximum size:**\
-.proto: `repeated int32 numbers = 1 [(nanopb).max_count = 5];`\
-.pb.h: `pb_size_t numbers_count;` `int32_t numbers[5];`
-
-**Repeated integer array with fixed count:**\
-.proto: `repeated int32 numbers = 1 [(nanopb).max_count = 5, (nanopb).fixed_count = true];`\
-.pb.h: `int32_t numbers[5];`
-
-The maximum lengths are checked in runtime. If string/bytes/array
-exceeds the allocated length, `pb_decode()` will return false.
-
-> **Note:** For the `bytes` datatype, the field length checking may not be
-exact. The compiler may add some padding to the `pb_bytes_t`
-structure, and the nanopb runtime doesn't know how much of the
-structure size is padding. Therefore it uses the whole length of the
-structure for storing data, which is not very smart but shouldn't cause
-problems. In practise, this means that if you specify
-`(nanopb).max_size=5` on a `bytes` field, you may be able to store 6
-bytes there. For the `string` field type, the length limit is exact.
-
-> **Note:** The decoder only keeps track of one `fixed_count` repeated field at a time. Usually this it not an issue because all elements of a repeated field occur end-to-end. Interleaved array elements of several `fixed_count` repeated fields would be a valid protobuf message, but would get rejected by nanopb decoder with error `"wrong size for fixed count field"`.
+Dynamic allocation is only used for fields where `(nanopb).type` generator option is set to `FT_POINTER`.
 
 ## Field callbacks
 
@@ -252,6 +118,9 @@ there are three supported callback mechanisms:
 * **Struct-bound callbacks (deprecated)**: Callback function is defined in a `pb_callback_t` inside the message structure. This causes problems with `oneof` fields and has been prone to security bugs in the past.
 
 The feature disable macros `PB_NO_CONTEXT_FIELD_CALLBACK`, `PB_NO_NAME_FIELD_CALLBACK` and `PB_NO_STRUCT_FIELD_CALLBACK` can be used to disable unnecessary methods to save code size.
+
+Field callbacks are only used for fields where `(nanopb).type` generator option is set to `FT_CALLBACK`.
+Context-bound callback function is also called for any unknown fields.
 
 The actual behavior of the callback function is different in encoding
 and decoding modes. In encoding mode, the callback is called once and
@@ -376,232 +245,31 @@ Any buffer overflow issues in user or nanopb code are also more likely to result
 See [tests/callbacks/encode_struct_callbacks.c](../tests/callbacks/encode_struct_callbacks.c) and
 [tests/callbacks/decode_struct_callbacks.c](../tests/callbacks/decode_struct_callbacks.c) for examples of struct-bound field callbacks.
 
-## Message descriptor
+## Extensible structures
 
-For using the `pb_encode()` and `pb_decode()` functions, you need a
-description of all the fields contained in a message. This description
-is usually autogenerated from .proto file.
+Nanopb can be customized and extended by specifying callback functions for e.g. fields, streams and memory allocation.
+Often there is a need to pass extra information from the user code that calls nanopb to the user code inside the callback function.
 
-For example this submessage in the Person.proto file:
+Nanopb provides two ways to do this:
+1. A free `void*` state pointer reserved for the purpose in `pb_encode_ctx_t`, `pb_decode_ctx_t` and `pb_allocator_t`.
+2. The context and allocator structures can be extended by user code.
 
-~~~~ protobuf
-message Person {
-    message PhoneNumber {
-        required string number = 1 [(nanopb).max_size = 40];
-        optional PhoneType type = 2 [default = HOME];
-    }
-}
-~~~~
+Extending a structure in C means creating a new `struct` where the first member variable is the original structure:
 
-This in turn generates a macro list in the `.pb.h` file:
-
-    #define Person_PhoneNumber_FIELDLIST(X, a) \
-    X(a, STATIC,   REQUIRED, STRING,   number,            1) \
-    X(a, STATIC,   OPTIONAL, UENUM,    type,              2)
-
-Inside the `.pb.c` file there is a macro call to
-`PB_BIND`:
-
-    PB_BIND(Person_PhoneNumber, Person_PhoneNumber, AUTO)
-
-These macros will in combination generate `pb_msgdesc_t`
-structure and associated lists:
-
-    const uint32_t Person_PhoneNumber_field_info[] = { ... };
-    const pb_msgdesc_t * const Person_PhoneNumber_submsg_info[] = { ... };
-    const pb_msgdesc_t Person_PhoneNumber_msg = {
-      2,
-      Person_PhoneNumber_field_info,
-      Person_PhoneNumber_submsg_info,
-      Person_PhoneNumber_DEFAULT,
-      NULL,
+    struct arena_allocator_t {
+        pb_allocator_t allocator;
+        void *arena;
+        size_t arena_size;
+        ....
     };
 
-The encoding and decoding functions take a pointer to this structure and
-use it to process each field in the message.
+The C standard guarantees that the pointers to whole structure and to first member variable are equal. You can then pass the `pb_allocator_t*` to nanopb, and cast it back to `arena_allocator_t` in your own code.
 
-## Oneof
-
-Protocol Buffers supports
-[oneof](https://developers.google.com/protocol-buffers/docs/reference/proto2-spec#oneof_and_oneof_field)
-sections, where only one of the fields contained within can be present. Here is an example of `oneof` usage:
-
-~~~~ protobuf
-message MsgType1 {
-    required int32 value = 1;
-}
-
-message MsgType2 {
-    required bool value = 1;
-}
-
-message MsgType3 {
-    required int32 value1 = 1;
-    required int32 value2 = 2;
-} 
-
-message MyMessage {
-    required uint32 uid = 1;
-    required uint32 pid = 2;
-    required uint32 utime = 3;
-
-    oneof payload {
-        MsgType1 msg1 = 4;
-        MsgType2 msg2 = 5;
-        MsgType3 msg3 = 6;
-    }
-}
-~~~~
-
-Nanopb will generate `payload` as a C union and add an additional field
-`which_payload`:
-
-    typedef struct _MyMessage {
-      uint32_t uid;
-      uint32_t pid;
-      uint32_t utime;
-      pb_size_t which_payload;
-      union {
-          MsgType1 msg1;
-          MsgType2 msg2;
-          MsgType3 msg3;
-      } payload;
-    } MyMessage;
-
-`which_payload` indicates which of the `oneof` fields is actually set.
-The user is expected to set the field manually using the correct field
-tag:
-
-    MyMessage msg = MyMessage_init_zero;
-    memset(&msg.payload, 0, sizeof(msg.payload));
-    msg.payload.msg2.value = true;
-    msg.which_payload = MyMessage_msg2_tag;
-
-Include `<string.h>` for `memset()`. For an automatic (non-static) variable,
-GCC 15 and later no longer guarantee that the `{0}` initializer used by
-`MyMessage_init_zero` clears the whole `oneof` union; it initializes only the
-first union member. Clearing the union before selecting a member prevents
-unassigned fields in a larger member from retaining indeterminate data. Do
-the same when reusing a message and switching to a different `oneof` member.
-See the [GCC 15 release notes](https://gcc.gnu.org/gcc-15/changes.html) for
-the compiler change. Do not replace `MyMessage_init_zero` with a whole-message
-`memset()`, because generated initializers may set nonzero field defaults.
-After clearing the union, set any defaults required by the selected message
-before assigning its other fields.
-
-Notice that neither `which_payload` field nor the unused fields in
-`payload` will consume any space in the resulting encoded message.
-
-When a field inside `oneof` contains `pb_callback_t`
-fields, the callback values cannot be set before decoding. This is
-because the different fields share the same storage space in C
-`union`. Instead either function name bound callbacks or a
-separate message level callback can be used. See
-[tests/oneof_callback](https://github.com/nanopb/nanopb/tree/master/tests/oneof_callback)
-for an example on this.
-
-## Extension fields
-
-Protocol Buffers supports a concept of [extension
-fields](https://developers.google.com/protocol-buffers/docs/proto#extensions),
-which are additional fields to a message, but defined outside the actual
-message. The definition can even be in a completely separate .proto
-file.
-
-The base message is declared as extensible by keyword `extensions` in
-the .proto file:
-
-~~~~ protobuf
-message MyMessage {
-    .. fields ..
-    extensions 100 to 199;
-}
-~~~~
-
-For each extensible message, `nanopb_generator.py` declares an
-additional callback field called `extensions`. The field and associated
-datatype `pb_extension_t` forms a linked list of handlers. When an
-unknown field is encountered, the decoder calls each handler in turn
-until either one of them handles the field, or the list is exhausted.
-
-The actual extensions are declared using the `extend` keyword in the
-.proto, and are in the global namespace:
-
-~~~~ protobuf
-extend MyMessage {
-    optional int32 myextension = 100;
-}
-~~~~
-
-For each extension, `nanopb_generator.py` creates a constant of type
-`pb_extension_type_t`. To link together the base message and the
-extension, you have to:
-
-1.  Allocate storage for your field, matching the datatype in the
-    .proto. For example, for a `int32` field, you need a `int32_t`
-    variable to store the value.
-2.  Create a `pb_extension_t` constant, with pointers to your variable
-    and to the generated `pb_extension_type_t`.
-3.  Set the `message.extensions` pointer to point to the
-    `pb_extension_t`.
-
-An example of this is available in `tests/test_encode_extensions.c`
-and `tests/test_decode_extensions.c`.
-
-## Default values
-
-Protobuf has two syntax variants, proto2 and proto3. Of these proto2 has
-user definable default values that can be given in .proto file:
-
-~~~~ protobuf
-message MyMessage {
-    optional bytes foo = 1 [default = "ABC\x01\x02\x03"];
-    optional string bar = 2 [default = "åäö"];
-}
-~~~~
-
-Nanopb will generate both static and runtime initialization for the
-default values. In `myproto.pb.h` there will be a
-`#define MyMessage_init_default {...}` that can be used to initialize
-whole message into default values:
-
-    MyMessage msg = MyMessage_init_default;
-
-In addition to this, `pb_decode()` will initialize message
-fields to defaults at runtime. If this is not desired,
-`pb_decode_ex()` can be used instead.
-
-## Message framing
-
-Protocol Buffers does not specify a method of framing the messages for
-transmission. This is something that must be provided by the library
-user, as there is no one-size-fits-all solution. Typical needs for a
-framing format are to:
-
-1.  Encode the message length.
-2.  Encode the message type.
-3.  Perform any synchronization and error checking that may be needed
-    depending on application.
-
-For example UDP packets already fulfill all the requirements, and TCP
-streams typically only need a way to identify the message length and
-type. Lower level interfaces such as serial ports may need a more robust
-frame format, such as HDLC (high-level data link control).
-
-Nanopb provides a few helpers to facilitate implementing framing
-formats:
-
-1.  Functions `pb_encode_ex` and `pb_decode_ex` prefix the message
-    data with a varint-encoded length.
-2.  Union messages and oneofs are supported in order to implement
-    top-level container messages.
-3.  Message IDs can be specified using the `(nanopb_msgopt).msgid`
-    option and can then be accessed from the header.
+See [tests/custom_allocator/arena_allocator.h](../tests/custom_allocator/arena_allocator.h) for an example on how to use an extended structure to implement a custom memory allocator for nanopb.
 
 ## Return values and error handling
 
-Most functions in nanopb return bool: `true` means success, `false`
-means failure.
+Most functions in nanopb return `bool`: `true` means success, `false` means failure.
 
 The encoding and decoding contexts have a `errmsg` variable for a textual error message.
 This is meant primarily as a debugging aid, and can be disabled with the build option `PB_NO_ERRMSG`.
@@ -658,19 +326,17 @@ negative sized array definition trick is used.
 
 Common reasons for static assertion errors are:
 
-1. `FIELDINFO_DOES_NOT_FIT_width2` with `width1` or `width2`:
-    Message that is larger than 256 bytes, but nanopb generator does not detect
-    it for some reason. Often resolved by giving all `.proto` files as argument
-    to `nanopb_generator.py` at the same time, to ensure submessage definitions
-    are found. Alternatively `(nanopb).descriptorsize = DS_4` option can be
-    given manually.
+1. `FIELDINFO_DOES_NOT_FIT_width2_field`:
+    Message descriptor uses short format, but one of the field values is too
+    large for this. Normally the generator will automatically recognize if the
+    large format is needed. Often this error can be resolved by giving all
+    `.proto` files as argument to `nanopb_generator.py` at the same time, to
+    ensure submessage definitions are found. Alternatively
+    `(nanopb).descriptorsize = DS_LARGE` option can be given manually.
 
-2. `FIELDINFO_DOES_NOT_FIT_width4` with `width4`:
-    Message that is larger than 64 kilobytes. There will be a better error
-    message for this in a future nanopb version, but currently it asserts here.
-    The compile time option `PB_FIELD_32BIT` should be specified either on
-    C compiler command line or by editing `pb.h`. This will increase the sizes
-    of integer types used internally in nanopb code.
+2. `FIELDINFO_DOES_NOT_FIT_width5_field`:
+    Message descriptor does not fit the larger format. Usually this means
+    a bug in nanopb code and should be reported as such.
 
 3. `DOUBLE_MUST_BE_8_BYTES`:
     Some platforms, most notably AVR, do not support the 64-bit `double` type,
@@ -691,6 +357,46 @@ Common reasons for static assertion errors are:
     If static assertions cannot be made to work on the compiler used, the
     compile-time option `PB_NO_STATIC_ASSERT` can be specified to turn them off.
 
-### Extensible structures
+## Message descriptors
 
-TODO: Describe how `pb_encode_ctx_t`, `pb_allocator_t` etc. can be extended.
+For using the `pb_encode()` and `pb_decode()` functions, you need a
+description of all the fields contained in a message. This description
+is usually autogenerated from .proto file.
+
+For example this submessage in the Person.proto file:
+
+~~~~ protobuf
+message Person {
+    message PhoneNumber {
+        required string number = 1 [(nanopb).max_size = 40];
+        optional PhoneType type = 2 [default = HOME];
+    }
+}
+~~~~
+
+This in turn generates a macro list in the `.pb.h` file:
+
+    #define Person_PhoneNumber_FIELDLIST(X, a) \
+    X(a, STATIC,   REQUIRED, STRING,   number,            1) \
+    X(a, STATIC,   OPTIONAL, UENUM,    type,              2)
+
+Inside the `.pb.c` file there is a macro call to
+`PB_BIND`:
+
+    PB_BIND(Person_PhoneNumber, Person_PhoneNumber, AUTO)
+
+These macros will in combination generate `pb_msgdesc_t`
+structure and associated lists:
+
+    const uint32_t Person_PhoneNumber_field_info[] = { ... };
+    const pb_msgdesc_t * const Person_PhoneNumber_submsg_info[] = { ... };
+    const pb_msgdesc_t Person_PhoneNumber_msg = {
+      2,
+      Person_PhoneNumber_field_info,
+      Person_PhoneNumber_submsg_info,
+      Person_PhoneNumber_DEFAULT,
+      NULL,
+    };
+
+The encoding and decoding functions take a pointer to this structure and
+use it to process each field in the message.

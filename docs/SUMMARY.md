@@ -5,12 +5,15 @@
 # Getting started
 - [Installation](./installation.md)
 - [Tutorial](./tutorial.md)
+
+# Advanced usage
+- [Supported protobuf features](./proto_features.md)
+- [Library concepts](./concepts.md)
+- [Security model](./security.md)
   
 # API reference
-- [Library concepts](./concepts.md)
 - [Build options](./reference_buildopt.md)
 - [Generator options](./reference_generator.md)
-- [Security model](./security.md)
 - [API reference](./reference.md)
   - [pb.h](./reference_pb_h.md)
   - [pb_encode.h](./reference_pb_encode_h.md)

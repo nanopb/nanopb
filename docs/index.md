@@ -27,6 +27,7 @@ Protocol Buffers is designed as a portable data format for communication between
 programs written in any programming language. The format of the communication is
 specified in `.proto` files, which look like this:
 
+    syntax = "proto2";
     message MyMessage {
         required int32 my_numeric_value = 1;
         optional string my_text = 2;
@@ -142,7 +143,7 @@ Nanopb does not require a full libc to be available, but it does require some ba
 6)  `limits.h`, for definition of `CHAR_BIT`
 
 If these header files do not come with your compiler, you can use the
-file `extra/pb_syshdr.h` instead. It contains an example of how to
+file [extra/pb_syshdr.h](../extra/pb_syshdr.h) instead. It contains an example of how to
 provide the dependencies. You may have to edit it a bit to suit your
 custom platform.
 

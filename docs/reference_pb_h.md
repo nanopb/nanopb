@@ -245,9 +245,7 @@ An byte array with a field for storing the length:
         pb_byte_t bytes[1];
     } pb_bytes_array_t;
 
-In an actual array, the length of `bytes` is set by [generator options](reference_generator.md).
-The macros `PB_BYTES_ARRAY_T()` and `PB_BYTES_ARRAY_T_ALLOCSIZE()`
-are used to allocate variable length storage for bytes fields.
+In an actual array in the generated message, the length of `bytes` is set by [generator options](reference_generator.md).
 
 ### pb_callback_t
 
