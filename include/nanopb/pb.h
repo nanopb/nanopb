@@ -842,18 +842,9 @@ PB_STATIC_ASSERT(CHAR_BIT >= 8 &&
 
 /* This structure is used for statically allocated 'bytes' arrays.
  * It has the number of bytes in the beginning, and after that an array.
- * Note that actual structs used will have a different length of bytes array.
+ * Note that actual structs used will have a different length of bytes array,
+ * but they can be cast to pb_bytes_array_t.
  */
-#define PB_BYTES_ARRAY_T(n) struct { pb_size_t size; pb_byte_t bytes[n]; }
-/* Size to allocate for a bytes array holding n bytes. Never less than the
- * struct itself, so a pb_bytes_array_t pointer into the allocation stays
- * inside it for small n (gcc -Warray-bounds complains otherwise).
- */
-#define PB_BYTES_ARRAY_T_ALLOCSIZE(n) \
-    (pb_size_t)(((n) + offsetof(pb_bytes_array_t, bytes)) < sizeof(pb_bytes_array_t) \
-        ? sizeof(pb_bytes_array_t) \
-        : ((pb_size_t)(n) + offsetof(pb_bytes_array_t, bytes)))
-
 struct pb_bytes_array_s {
     pb_size_t size;
     pb_byte_t bytes[1];
@@ -1011,7 +1002,7 @@ typedef struct {
 } pb_walk_stackframe_t;
 
 /* This is used to inform about need to regenerate .pb.h/.pb.c files. */
-#define PB_PROTO_HEADER_VERSION 93
+#define PB_PROTO_HEADER_VERSION 94
 
 /* These macros are used to build the message descriptors. */
 /* Size of a structure member, in bytes. */

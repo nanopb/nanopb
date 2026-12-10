@@ -162,6 +162,15 @@ This contains the size and a pointer to raw byte array.
 
 **Error indications:** Type mismatch compilation errors involving `pb_bytes_t`.
 
+## Removed PB_BYTES_ARRAY_T macro
+
+**Rationale:** Previously the structure for `bytes` fields was declared using `PB_BYTES_ARRAY_T` macro in the generated file.
+This required checking the macro definition to see what was happening.
+
+**Changes:** The structure is now declared directly in the `.pb.h` file, making the generated code easier to understand at the cost of being a few lines longer.
+
+**Required actions:** If `PB_BYTES_ARRAY_T` macro was used in your own code, you can copy the definition from nanopb-0.4. The structure layout itself remains the same.
+
 ### Changes to field iterator utility functions
 
 **Rationale:** The functions defined in `pb_common.h` are rarely used in user code.

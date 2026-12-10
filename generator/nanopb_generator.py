@@ -5,6 +5,7 @@ from __future__ import unicode_literals
 
 '''Generate header file for nanopb from a ProtoBuf FileDescriptorSet.'''
 nanopb_version = "nanopb-1.0.0-dev"
+PB_PROTO_HEADER_VERSION = 94
 
 import sys
 import re
@@ -892,7 +893,11 @@ class Field(ProtoElement):
     def types(self):
         '''Return definitions for any special types this field might need.'''
         if self.pbtype == 'BYTES' and self.allocation == 'STATIC':
-            result = 'typedef PB_BYTES_ARRAY_T(%s) %s;\n' % (self.max_size, self.ctype)
+            result  = 'typedef struct %s {\n' % self.ctype
+            result += '    pb_size_t size;\n'
+            result += '    pb_byte_t bytes[%s];\n' % self.max_size
+            result += '} %s;\n' % self.ctype
+            result += '\n'
         else:
             result = ''
         return result
@@ -2349,7 +2354,7 @@ class ProtoFile:
 
         yield '\n'
 
-        yield '#if PB_PROTO_HEADER_VERSION != 93\n'
+        yield '#if PB_PROTO_HEADER_VERSION != %d\n' % PB_PROTO_HEADER_VERSION
         yield '#error Regenerate this file with the current version of nanopb generator.\n'
         yield '#endif\n'
         yield '\n'
@@ -2550,7 +2555,7 @@ class ProtoFile:
         if Globals.protoc_insertion_points:
             yield '/* @@protoc_insertion_point(includes) */\n'
 
-        yield '#if PB_PROTO_HEADER_VERSION != 93\n'
+        yield '#if PB_PROTO_HEADER_VERSION != %d\n' % PB_PROTO_HEADER_VERSION
         yield '#error Regenerate this file with the current version of nanopb generator.\n'
         yield '#endif\n'
         yield '\n'

@@ -44,7 +44,7 @@ void validate_static(pb_field_iter_t *iter)
         {
             /* Bytes length must be at most statically allocated size */
             pb_bytes_array_t *bytes = pData;
-            assert(PB_BYTES_ARRAY_T_ALLOCSIZE(bytes->size) <= iter->data_size);
+            assert(offsetof(pb_bytes_array_t, bytes) + bytes->size <= iter->data_size);
         }
         else if (PB_LTYPE(iter->type) == PB_LTYPE_BOOL)
         {
