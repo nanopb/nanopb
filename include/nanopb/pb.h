@@ -739,15 +739,9 @@ PB_STATIC_ASSERT(PB_SIZE_MAX <= (size_t)-1, PB_SIZE_T_TOO_BIG)
  */
 typedef uint_least16_t pb_fieldidx_t;
 
-/* Forward declaration of struct types */
+/* Forward declaration of struct types from other headers */
 typedef struct pb_decode_ctx_s pb_decode_ctx_t;
 typedef struct pb_encode_ctx_s pb_encode_ctx_t;
-typedef struct pb_field_iter_s pb_field_iter_t;
-typedef struct pb_msgdesc_s pb_msgdesc_t;
-typedef struct pb_bytes_array_s pb_bytes_array_t;
-typedef struct pb_bytes_s pb_bytes_t;
-typedef struct pb_callback_s pb_callback_t;
-typedef struct pb_extension_s pb_extension_t;
 typedef struct pb_walk_state_s pb_walk_state_t;
 
 /* Binary flags related to message descriptor
@@ -769,6 +763,8 @@ typedef uint16_t pb_msgflag_t;
 #define PB_MSGFLAG_COLLECT(x)     ((x) & 0xFF00)
 
 /* Structure that defines the mapping between protobuf fields and C struct. */
+typedef struct pb_msgdesc_s pb_msgdesc_t;
+typedef struct pb_field_iter_s pb_field_iter_t;
 struct pb_msgdesc_s {
     /* Basic information about the message */
     pb_size_t struct_size;
@@ -845,19 +841,19 @@ PB_STATIC_ASSERT(CHAR_BIT >= 8 &&
  * Note that actual structs used will have a different length of bytes array,
  * but they can be cast to pb_bytes_array_t.
  */
-struct pb_bytes_array_s {
+typedef struct pb_bytes_array_s {
     pb_size_t size;
     pb_byte_t bytes[1];
-};
+} pb_bytes_array_t;
 
 /* This structure is used for pointer-type bytes fields.
  * The length of the bytes field is stored statically in the structure,
  * and the payload pointer points to the raw bytes.
  */
-struct pb_bytes_s {
+typedef struct pb_bytes_s {
     pb_size_t size;
     pb_byte_t *bytes;
-};
+} pb_bytes_t;
 
 /* This structure is used for giving the callback function.
  * It is stored in the message structure and filled in by the method that
@@ -877,7 +873,7 @@ struct pb_bytes_s {
  *
  * The callback can be null if you want to skip a field.
  */
-struct pb_callback_s {
+typedef struct pb_callback_s {
 #if !PB_NO_FUNCTION_POINTERS
     /* Callback functions receive a pointer to the arg field.
      * You can access the value of the field as *arg, and modify it if needed.
@@ -895,7 +891,7 @@ struct pb_callback_s {
 
     /* Free arg for use by callback */
     void *arg;
-};
+} pb_callback_t;
 
 #if !PB_NO_NAME_FIELD_CALLBACK || !PB_NO_STRUCT_FIELD_CALLBACK
 // Default field callback which implements handling of pb_callback_t structure.
@@ -917,6 +913,7 @@ typedef enum {
  * The extensions are stored as a linked list, which is searched until
  * matching field tag is found.
  */
+typedef struct pb_extension_s pb_extension_t;
 struct pb_extension_s {
     /* Message descriptor for the extension field */
     const pb_msgdesc_t *type;
