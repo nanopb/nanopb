@@ -21,7 +21,7 @@ if env.WhereIs('cppcheck'):
     env.Append(CPPCHECK_ARGS = '-UPB_SYSTEM_HEADER ')
     env.Append(CPPCHECK_ARGS = '-D_ONE_CONFIG ')
     env.Append(CPPCHECK_ARGS = '-I$NANOPB_INCLUDE ')
-    env.Append(CPPCHECK_ARGS = '--check-level=exhaustive ')
+    env.Append(CPPCHECK_ARGS = '--check-level=exhaustive --inline-suppr ')
     env.Append(CPPCHECK_ARGS = '--std=c99 --enable=warning --inconclusive ')
 
     env.Command('pb_decode.cppcheck', '$NANOPB/src/pb_decode.c',

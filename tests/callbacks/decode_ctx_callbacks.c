@@ -139,7 +139,10 @@ int main()
     stream.field_callback = &my_decode_callback;
 
     if (!pb_decode(&stream, TestMessage_fields, &testmessage))
+    {
+        printf("Parsing failed: %s\n", PB_GET_ERROR(&stream));
         return 1;
+    }
     
     return 0;
 }

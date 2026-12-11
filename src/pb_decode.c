@@ -124,20 +124,6 @@ typedef struct {
 // Make sure each recursion level can fit at least one frame
 PB_STATIC_ASSERT(PB_WALK_STACK_SIZE > PB_DECODE_STACKFRAME_SIZE, PB_WALK_STACK_SIZE_is_too_small)
 
-// Temporary storage for restoring stream state after a substream has
-// been used for callback invocation.
-typedef struct {
-    pb_size_t bytes_left;
-
-#if !PB_NO_STREAM_CALLBACK
-    // We may need a temporary buffer when varint field comes from a stream source
-    const pb_byte_t *rdpos;
-    pb_byte_t *buffer;
-    pb_size_t buffer_size;
-    pb_byte_t varintbuf[10];
-#endif
-} callback_substream_tmp_t;
-
 /*******************************
  * pb_istream_t implementation *
  *******************************/
@@ -716,19 +702,11 @@ bool pb_decode_close_substream(pb_decode_ctx_t *ctx, pb_size_t old_length)
 
 #if !PB_NO_CALLBACKS
 
-// Prepare ctx as a substream for invoking a callback.
-// tmp is a buffer for storing the state.
-static bool checkreturn open_callback_substream(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, callback_substream_tmp_t *tmp)
+// Find out the length of the field payload that should be passed to the field callback.
+// Call close_callback_substream() when done.
+static bool checkreturn open_callback_substream(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_size_t *old_length)
 {
     uint32_t length = 0;
-
-#if !PB_NO_STREAM_CALLBACK
-    pb_byte_t *buf = NULL;
-
-    // It helps if we already have at least a varint worth in cache
-    if (!pb_fill_stream_buffer(ctx, PB_VARINT_MAX_LENGTH))
-        return false;
-#endif
 
     if (wire_type == PB_WT_STRING)
     {
@@ -743,40 +721,24 @@ static bool checkreturn open_callback_substream(pb_decode_ctx_t *ctx, pb_wire_ty
     {
         length = 8;
     }
-#if !PB_NO_STREAM_CALLBACK
-    else if (wire_type == PB_WT_VARINT && pb_bytes_available(ctx) < PB_VARINT_MAX_LENGTH)
-    {
-        // Varint size is not known in advance, we need to read it into a temporary buffer.
-        pb_size_t bytes_left_orig = ctx->bytes_left;
-        if (!pb_read_varint_to_mem(ctx, tmp->varintbuf))
-            return false;
-        length = (uint32_t)(bytes_left_orig - ctx->bytes_left);
-        ctx->bytes_left = bytes_left_orig;
-        buf = tmp->varintbuf;
-    }
-#endif
     else if (wire_type == PB_WT_VARINT)
     {
         // Read ahead in the stream buffer to find varint length
-        unsigned int i;
-        for (i = 0; i < 10; i++)
+        pb_size_t available = pb_bytes_available(ctx);
+        length = 0;
+
+        do
         {
-            if (i + 1 > ctx->bytes_left)
+            length++;
+            if (length > available)
             {
                 PB_RETURN_ERROR(ctx, "end-of-stream");
             }
-
-            if ((ctx->rdpos[i] & 0x80) == 0)
+            else if (length > PB_VARINT_MAX_LENGTH)
             {
-                length = i + 1;
-                break;
+                PB_RETURN_ERROR(ctx, "varint overflow");
             }
-        }
-
-        if (length == 0)
-        {
-            PB_RETURN_ERROR(ctx, "varint overflow");
-        }
+        } while ((ctx->rdpos[length-1] & 0x80) != 0);
     }
     else
     {
@@ -789,43 +751,16 @@ static bool checkreturn open_callback_substream(pb_decode_ctx_t *ctx, pb_wire_ty
         PB_RETURN_ERROR(ctx, "end-of-stream");
     }
 
-    // Store stream state for restoring
-    tmp->bytes_left = (pb_size_t)(ctx->bytes_left - length);
+    *old_length = (pb_size_t)(ctx->bytes_left - length);
     ctx->bytes_left = (pb_size_t)length;
-
-#if !PB_NO_STREAM_CALLBACK
-    tmp->rdpos = ctx->rdpos;
-    tmp->buffer = ctx->buffer;
-    tmp->buffer_size = ctx->buffer_size;
-
-    if (buf)
-    {
-        // Read from the temp buffer
-        ctx->rdpos = buf;
-        ctx->buffer = buf;
-        ctx->buffer_size = (pb_size_t)length;
-    }
-#endif
 
     return true;
 }
 
 // Restore state after callback invocation
-static inline bool close_callback_substream(pb_decode_ctx_t *ctx, const callback_substream_tmp_t *tmp)
+static inline bool close_callback_substream(pb_decode_ctx_t *ctx, const pb_size_t old_length)
 {
-    bool status = pb_decode_close_substream(ctx, tmp->bytes_left);
-
-#if !PB_NO_STREAM_CALLBACK
-    // Check if temporary buffer was used
-    if (ctx->buffer != tmp->buffer)
-    {
-        ctx->rdpos = tmp->rdpos;
-        ctx->buffer = tmp->buffer;
-        ctx->buffer_size = tmp->buffer_size;
-    }
-#endif
-
-    return status;
+    return pb_decode_close_substream(ctx, old_length);
 }
 #endif
 
@@ -1586,44 +1521,72 @@ static pb_walk_retval_t release_oneof(pb_walk_state_t *state, pb_field_iter_t *f
 #if !PB_NO_CALLBACKS
 static bool decode_callback_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_field_iter_t *field)
 {
-    // Open a substream with limited length.
-    // This informs the callback how much it can read.
-    callback_substream_tmp_t tmp;
-    if (!open_callback_substream(ctx, wire_type, &tmp))
-        return false;
+    bool status = true;
+
+#if !PB_NO_STREAM_CALLBACK
+    // When decoding varint-type fields from a stream we need to be able to read ahead
+    // in order to determine the field payload length.
+    // Note: we must restore this before return from the function
+    const pb_byte_t *orig_rdpos;
+    bool use_tmp_buffer = false;
+    pb_byte_t *orig_buffer;
+    pb_size_t orig_buffer_size;
+    pb_byte_t tmp_buffer[PB_VARINT_MAX_LENGTH];
+    if (wire_type == PB_WT_VARINT
+        && ctx->stream_callback != NULL
+        && pb_bytes_available(ctx) < PB_VARINT_MAX_LENGTH)
+    {
+        pb_size_t orig_bytes_left = ctx->bytes_left;
+        if (!pb_read_varint_to_mem(ctx, tmp_buffer))
+            return false;
+
+        use_tmp_buffer = true;
+        orig_rdpos = ctx->rdpos;
+        orig_buffer = ctx->buffer;
+        orig_buffer_size = ctx->buffer_size;
+        ctx->rdpos = tmp_buffer;  // cppcheck-suppress[autoVariables] ; ctx->rdpos is restored before exit from scope
+        ctx->buffer = tmp_buffer; // cppcheck-suppress[autoVariables] ; ctx->buffer is restored before exit from scope
+        ctx->buffer_size = sizeof(tmp_buffer);
+        ctx->bytes_left = orig_bytes_left;
+    }
+#endif
 
     if (PB_HTYPE(field->type) == PB_HTYPE_ONEOF)
     {
         *(pb_tag_t*)field->pSize = field->tag;
     }
 
+    // Open a substream with limited length.
+    // This informs the callback how much it can read.
+    pb_size_t old_length = ctx->bytes_left;
+    if (!open_callback_substream(ctx, wire_type, &old_length))
+        status = false;
+
 #if !PB_NO_STRUCT_FIELD_CALLBACK
-    /* SUBMSG_W_CB is meant to be used with oneof fields, where it permits
-        * configuring fields inside a oneof.
-        * TODO: consider replacing with some different approach
-        */
-    if (PB_LTYPE(field->type) == PB_LTYPE_SUBMSG_W_CB && field->pSize != NULL) {
+    // SUBMSG_W_CB is meant to be used with oneof fields, where it permits
+    // configuring fields inside a oneof.
+    if (status && PB_LTYPE(field->type) == PB_LTYPE_SUBMSG_W_CB && field->pSize != NULL)
+    {
         pb_callback_t* callback;
         *(pb_tag_t*)field->pSize = field->tag;
         callback = (pb_callback_t*)field->pSize - 1;
 
         if (callback->funcs.decode)
         {
-            if (!callback->funcs.decode(ctx, field, &callback->arg)) {
-                (void)close_callback_substream(ctx, &tmp);
+            if (!callback->funcs.decode(ctx, field, &callback->arg))
+            {
                 PB_SET_ERROR(ctx, "callback failed");
-                return false;
+                status = false;
             }
         }
     }
 #endif
 
-    // Call callback until all data has been processed
-    bool status = true;
-    pb_size_t prev_bytes_left;
-    do
+    // Call callback until all data has been processed or callback stops reading
+    while (status)
     {
-        prev_bytes_left = ctx->bytes_left;
+        pb_size_t prev_bytes_left = ctx->bytes_left;
+        bool handled = false;
 
 #if !PB_NO_CONTEXT_FIELD_CALLBACK
         if (ctx->field_callback)
@@ -1635,14 +1598,13 @@ static bool decode_callback_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type
             }
             else if (ctx->bytes_left < prev_bytes_left)
             {
-                // Field was handled
-                continue;
+                handled = true;
             }
         }
 #endif
 
 #if !PB_NO_NAME_FIELD_CALLBACK
-        if (field->descriptor->field_callback)
+        if (!handled && field->descriptor->field_callback != NULL)
         {
             // Note: pb_default_field_callback() handles pb_callback_t
             if (!field->descriptor->field_callback(ctx, NULL, field))
@@ -1652,20 +1614,42 @@ static bool decode_callback_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type
             }
         }
 #elif !PB_NO_STRUCT_FIELD_CALLBACK
-        if (!pb_default_field_callback(ctx, NULL, iter))
+        if (!handled && !pb_default_field_callback(ctx, NULL, iter))
         {
             status = false;
             break;
         }
 #endif
-    } while (ctx->bytes_left > 0 && ctx->bytes_left < prev_bytes_left);
 
-    if (!close_callback_substream(ctx, &tmp) || !status)
-    {
-        PB_RETURN_ERROR(ctx, "callback failed");
+        if (ctx->bytes_left == prev_bytes_left || ctx->bytes_left == 0)
+        {
+            // If no-one is handling this field, let close_callback_substream() discard it.
+            break;
+        }
     }
 
-    return true;
+    if (!close_callback_substream(ctx, old_length))
+    {
+        status = false;
+    }
+
+#if !PB_NO_STREAM_CALLBACK
+    if (use_tmp_buffer)
+    {
+        ctx->buffer = orig_buffer;
+        ctx->rdpos = orig_rdpos;
+        ctx->buffer_size = orig_buffer_size;
+    }
+#endif
+
+    if (!status)
+    {
+        // Make sure that there is at least some error message if
+        // it wasn't already set.
+        PB_SET_ERROR(ctx, "callback failed");
+    }
+
+    return status;
 }
 #endif
 
@@ -1966,8 +1950,9 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
                 // Clear any data that may have been decoded for another oneof field
                 // that has come before this field.
                 memset(iter->pData, 0, iter->data_size);
-                *(pb_tag_t*)iter->pSize = 0;
             }
+
+            *(pb_tag_t*)iter->pSize = 0;
         }
 
         if (PB_ATYPE(iter->type) == PB_ATYPE_CALLBACK)
@@ -2142,6 +2127,7 @@ static bool checkreturn pb_decode_walk_reuse(pb_decode_ctx_t *ctx, const pb_msgd
 {
     bool status = true;
     pb_walk_state_t *state = ctx->walk_state;
+    void *orig_pData = state->iter.pData;
     uint32_t old_flags = state->flags;
     state->depth += 1;
 
@@ -2196,6 +2182,7 @@ static bool checkreturn pb_decode_walk_reuse(pb_decode_ctx_t *ctx, const pb_msgd
     }
 #endif
 
+    state->iter.pData = orig_pData;
     state->flags = old_flags;
     state->depth -= 1;
 

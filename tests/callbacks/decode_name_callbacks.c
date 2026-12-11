@@ -140,7 +140,10 @@ int main()
     pb_init_decode_ctx_for_buffer(&stream, buffer, length);
 
     if (!pb_decode(&stream, TestMessage_fields, &testmessage))
+    {
+        printf("Parsing failed: %s\n", PB_GET_ERROR(&stream));
         return 1;
+    }
     
     return 0;
 }

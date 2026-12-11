@@ -105,7 +105,10 @@ int main()
     testmessage.repeatedstring.arg = "repeatedstring: \"%s\"\n";
     
     if (!pb_decode(&stream, TestMessage_fields, &testmessage))
+    {
+        printf("Parsing failed: %s\n", PB_GET_ERROR(&stream));
         return 1;
+    }
     
     return 0;
 }

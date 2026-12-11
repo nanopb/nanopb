@@ -1119,6 +1119,7 @@ bool checkreturn pb_encode_submessage(pb_encode_ctx_t *ctx, const pb_msgdesc_t *
     {
         // Reuse existing walk state variable to conserve stack space
         pb_walk_state_t *state = ctx->walk_state;
+        void *orig_pData = state->iter.pData;
         uint32_t old_flags = state->flags;
         state->flags = PB_ENCODE_WALK_STATE_FLAG_START_SUBMSG;
         state->iter.pData = PB_CONST_CAST(src_struct);
@@ -1129,6 +1130,7 @@ bool checkreturn pb_encode_submessage(pb_encode_ctx_t *ctx, const pb_msgdesc_t *
 
         status = pb_walk(state);
 
+        state->iter.pData = orig_pData;
         state->flags = old_flags;
         state->depth -= 1;
 
