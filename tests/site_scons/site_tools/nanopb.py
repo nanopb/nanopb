@@ -143,10 +143,16 @@ def _nanopb_proto_actions(source, target, env, for_signature):
         if not os.path.isabs(d): d = os.path.relpath(d, prefix)
         include_dirs += ' -I' + esc(d)
 
+    nanopb_flags = env['NANOPBFLAGS']
+    for optfile in source[1:]:
+        optfile = os.path.basename(str(optfile))
+        if str(optfile).endswith('.options'):
+            if nanopb_flags and not nanopb_flags.endswith(','): nanopb_flags += ','
+            nanopb_flags += '-f%s' % optfile
+
     # when generating .pb.cpp sources, instead of pb.h generate .pb.hpp headers
     source_extension = os.path.splitext(str(target[0]))[1]
     header_extension = '.h' + source_extension[2:]
-    nanopb_flags = env['NANOPBFLAGS']
     if nanopb_flags:
       nanopb_flags = '--source-extension=%s,--header-extension=%s,%s:.' % (source_extension, header_extension, nanopb_flags)
     else:
@@ -170,9 +176,6 @@ def _nanopb_proto_emitter(target, source, env):
     # To get that directory in _nanopb_proto_actions, we add SConscript to
     # the list of source files.
     source.append(File("SConscript"))
-
-    if os.path.exists(basename + '.options'):
-        source.append(basename + '.options')
 
     return target, source
 
