@@ -1758,7 +1758,9 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
     /* Submessages can have a separate message-level callback that is called
      * before decoding the message. Typically it is used to set callback fields
      * inside oneofs. */
-    if (PB_LTYPE(field->type) == PB_LTYPE_SUBMSG_W_CB && field->pSize != NULL)
+    if (PB_LTYPE(field->type) == PB_LTYPE_SUBMSG_W_CB
+        && field->pSize != NULL
+        && (field->type & PB_TYPE_FLAG_FIXARRAY) == 0)
     {
         /* Message callback is stored right before pSize. */
         pb_callback_t *callback = (pb_callback_t*)field->pSize - 1;
