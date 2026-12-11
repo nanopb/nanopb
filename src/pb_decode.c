@@ -43,8 +43,9 @@
 
 static bool checkreturn expand_and_zero_repeated_field(pb_decode_ctx_t *ctx, pb_field_iter_t *field, pb_size_t new_entries);
 static bool checkreturn decode_basic_field(pb_decode_ctx_t *ctx, pb_field_iter_t *field);
-static bool checkreturn decode_static_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_field_iter_t *field);
-static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_field_iter_t *field);
+static bool checkreturn decode_scalar_field(pb_decode_ctx_t *ctx, pb_field_iter_t *field);
+static bool checkreturn decode_array(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_field_iter_t *field);
+static bool checkreturn decode_packed_array(pb_decode_ctx_t *ctx, pb_field_iter_t *field);
 static bool checkreturn pb_dec_bytes(pb_decode_ctx_t *ctx, const pb_field_iter_t *field);
 static bool checkreturn pb_dec_string(pb_decode_ctx_t *ctx, const pb_field_iter_t *field);
 
@@ -841,7 +842,7 @@ static pb_size_t get_packed_array_size(const pb_decode_ctx_t *ctx, const pb_fiel
 #if !PB_NO_FIXED_COUNT
     else if (field->type & PB_TYPE_FLAG_FIXARRAY)
     {
-        result = field->array_size;
+        result = field->array_size - *(pb_size_t*)field->pSize;
     }
 #endif
     else
@@ -923,9 +924,10 @@ static pb_size_t get_array_size(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, 
     ctx->rdpos = old_rdpos;
     ctx->bytes_left = old_length;
 
-    if (count == 0 && ctx->bytes_left > 0)
+    if (count == 0)
     {
-        // If we don't know, assume 1 item remains.
+        // Always return at least 1, because otherwise errors involving
+        // truncated message can go undetected in decode_array()
         count = 1;
     }
 
@@ -994,13 +996,10 @@ static bool expand_and_zero_repeated_field(pb_decode_ctx_t *ctx, pb_field_iter_t
             field->pData = (char*)*ptr + (size_t)field->data_size * (size_t)(*size);
             memset(field->pData, 0, (size_t)new_entries * (size_t)field->data_size);
         }
-        else if (*ptr)
-        {
-            field->pData = (char*)*ptr + (size_t)field->data_size * (size_t)(*size);
-        }
         else
         {
-            field->pData = NULL;
+            PB_OPT_ASSERT(ptr != NULL);
+            field->pData = (char*)*ptr + (size_t)field->data_size * (size_t)(*size);
         }
 
 #else
@@ -1189,7 +1188,7 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_defaults_walk_cb(pb_walk_state_t *state)
             if (iter->tag == tag)
             {
                 /* We have a default value for this field, read it out and read the next tag. */
-                if (!decode_static_field(&defctx, wire_type, iter))
+                if (!decode_basic_field(&defctx, iter))
                     return PB_WALK_EXIT_ERR;
 
                 if (!pb_decode_tag(&defctx, &wire_type, &tag, &eof))
@@ -1212,6 +1211,8 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_defaults_walk_cb(pb_walk_state_t *state)
  * Decode a single field *
  *************************/
 
+// Decode the payload of a single data item, based on the LTYPE datatype
+// Submessages are handled separately in pb_decode_walk_cb().
 static bool checkreturn decode_basic_field(pb_decode_ctx_t *ctx, pb_field_iter_t *field)
 {
     // Wire type is already checked in pb_decode_walk_cb().
@@ -1254,208 +1255,192 @@ static bool checkreturn decode_basic_field(pb_decode_ctx_t *ctx, pb_field_iter_t
 #endif
 
         default:
+            // Shouldn't happen unless there is an error in descriptor
+            PB_OPT_ASSERT(false);
             PB_RETURN_ERROR(ctx, "invalid field type");
     }
 }
 
-static bool checkreturn decode_static_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_field_iter_t *field)
+// Decode any non-repeated non-callback non-submessage field type
+static bool checkreturn decode_scalar_field(pb_decode_ctx_t *ctx, pb_field_iter_t *field)
 {
-    switch (PB_HTYPE(field->type))
+    if (field->pSize != NULL)
     {
-        case PB_HTYPE_REQUIRED:
-            return decode_basic_field(ctx, field);
-            
-        case PB_HTYPE_OPTIONAL:
-            if (field->pSize != NULL)
-                *(bool*)field->pSize = true;
-            return decode_basic_field(ctx, field);
-    
-        case PB_HTYPE_REPEATED:
-            if (wire_type == PB_WT_STRING
-                && PB_LTYPE(field->type) <= PB_LTYPE_LAST_PACKABLE)
-            {
-                /* Packed array */
-                bool status = true;
-                pb_size_t old_length;
-                pb_size_t *size = (pb_size_t*)field->pSize;
-                field->pData = (char*)field->pField + field->data_size * (*size);
-
-                if (!pb_decode_open_substream(ctx, &old_length))
-                    return false;
-
-                while (ctx->bytes_left > 0 && *size < field->array_size)
-                {
-                    if (!decode_basic_field(ctx, field))
-                    {
-                        status = false;
-                        break;
-                    }
-                    (*size)++;
-                    field->pData = (char*)field->pData + field->data_size;
-                }
-
-                if (ctx->bytes_left != 0)
-                    PB_RETURN_ERROR(ctx, "array overflow");
-
-                if (!pb_decode_close_substream(ctx, old_length))
-                    return false;
-
-                return status;
-            }
-            else
-            {
-                /* Repeated field */
-                if (!expand_and_zero_repeated_field(ctx, field, 1))
-                    return false;
-
-                pb_size_t *size = (pb_size_t*)field->pSize;
-                *size += 1;
-
-                return decode_basic_field(ctx, field);
-            }
-
-        case PB_HTYPE_ONEOF:
+        if (PB_HTYPE(field->type) == PB_HTYPE_OPTIONAL)
+        {
+            *(bool*)field->pSize = true;
+        }
+        else if (PB_HTYPE(field->type) == PB_HTYPE_ONEOF)
+        {
             *(pb_tag_t*)field->pSize = field->tag;
-            return decode_basic_field(ctx, field);
-
-        default:
-            PB_RETURN_ERROR(ctx, "invalid field type");
+        }
     }
+
+    if (PB_ATYPE(field->type) == PB_ATYPE_POINTER)
+    {
+#if PB_NO_MALLOC
+        PB_RETURN_ERROR(ctx, "no malloc support");
+#else
+        if (PB_LTYPE(field->type) == PB_LTYPE_STRING ||
+            PB_LTYPE(field->type) == PB_LTYPE_BYTES)
+        {
+            /* pb_dec_string and pb_dec_bytes handle allocation themselves */
+            field->pData = field->pField;
+        }
+        else
+        {
+            if (!pb_allocate_field(ctx, (void**)field->pField, field->data_size, 1))
+                return false;
+
+            field->pData = *(void**)field->pField;
+        }
+#endif
+    }
+
+    return decode_basic_field(ctx, field);
 }
 
-static bool checkreturn decode_pointer_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_field_iter_t *field)
+// Decode unpacked non-submessage arrays
+static bool checkreturn decode_array(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type, pb_field_iter_t *field)
 {
-#if PB_NO_MALLOC
-    PB_UNUSED(wire_type);
-    PB_UNUSED(field);
-    PB_RETURN_ERROR(ctx, "no malloc support");
-#else
-    switch (PB_HTYPE(field->type))
+    pb_size_t *size = (pb_size_t*)field->pSize;
+    pb_size_t remain = 1;
+
+    if (PB_ATYPE(field->type) == PB_ATYPE_POINTER)
     {
-        case PB_HTYPE_REQUIRED:
-        case PB_HTYPE_OPTIONAL:
-        case PB_HTYPE_ONEOF:
-            if (PB_LTYPE(field->type) == PB_LTYPE_STRING ||
-                PB_LTYPE(field->type) == PB_LTYPE_BYTES)
+#if PB_NO_MALLOC
+        PB_UNUSED(wire_type);
+        PB_RETURN_ERROR(ctx, "no malloc support");
+#else
+        // We decode as many consecutive items as there are, to
+        // reduce the number of separate allocations.
+        remain = get_array_size(ctx, wire_type, field);
+
+        if (*size > PB_SIZE_MAX - remain)
+            PB_RETURN_ERROR(ctx, "too many array entries");
+
+        if (!expand_and_zero_repeated_field(ctx, field, remain))
+            return false;
+#endif
+    }
+    else
+    {
+        if (*size >= field->array_size)
+            PB_RETURN_ERROR(ctx, "array overflow");
+
+        field->pData = (char*)field->pField + field->data_size * (*size);
+    }
+
+    while (remain > 0)
+    {
+        // Expand the size before decoding to ensure that any allocations inside
+        // bytes/strings are freed even if the decoding fails.
+        (*size)++;
+        remain--;
+
+        if (!decode_basic_field(ctx, field))
+        {
+            return false;
+        }
+
+#if !PB_NO_MALLOC
+        // Decode tag for the following field
+        if (remain > 0)
+        {
+            pb_tag_t new_tag;
+            pb_wire_type_t new_wt;
+            bool eof;
+            if (!pb_decode_tag(ctx, &new_wt, &new_tag, &eof))
             {
-                /* pb_dec_string and pb_dec_bytes handle allocation themselves */
-                field->pData = field->pField;
-                return decode_basic_field(ctx, field);
+                return false;
             }
-            else
-            {
-                if (!pb_allocate_field(ctx, (void**)field->pField, field->data_size, 1))
-                    return false;
-                
-                field->pData = *(void**)field->pField;
-                if (PB_HTYPE(field->type) == PB_HTYPE_ONEOF)
-                {
-                    *(pb_tag_t*)field->pSize = field->tag;
-                }
 
-                return decode_basic_field(ctx, field);
+            if (new_tag != field->tag || new_wt != wire_type)
+            {
+                // Shouldn't happen unless there is an internal bug
+                PB_OPT_ASSERT(false);
+                PB_RETURN_ERROR(ctx, "wrong tag");
             }
-    
-        case PB_HTYPE_REPEATED:
-            if (wire_type == PB_WT_STRING
-                && PB_LTYPE(field->type) <= PB_LTYPE_LAST_PACKABLE)
+
+            field->pData = (char*)field->pData + field->data_size;
+        }
+#endif
+    }
+
+    return true;
+}
+
+// Decode packed arrays of any non-callback field type
+static bool checkreturn decode_packed_array(pb_decode_ctx_t *ctx, pb_field_iter_t *field)
+{
+    bool status = true;
+    bool is_ptr = (PB_ATYPE(field->type) == PB_ATYPE_POINTER);
+    pb_size_t old_length;
+    pb_size_t *size = (pb_size_t*)field->pSize;
+    pb_size_t allocated_size;
+
+    if (is_ptr)
+    {
+#if PB_NO_MALLOC
+        PB_RETURN_ERROR(ctx, "no malloc support");
+#else
+        allocated_size = *size;
+#endif
+    }
+    else
+    {
+        field->pData = (char*)field->pField + field->data_size * (*size);
+        allocated_size = field->array_size;
+    }
+
+    if (!pb_decode_open_substream(ctx, &old_length))
+        return false;
+
+    while (ctx->bytes_left > 0)
+    {
+        if (*size >= allocated_size)
+        {
+#if !PB_NO_MALLOC
+            if (is_ptr)
             {
-                /* Packed array, multiple items come in at once. */
-                bool status = true;
-                pb_size_t *size = (pb_size_t*)field->pSize;
-                pb_size_t old_length;
-                pb_size_t allocated_size = *size;
-
-                if (!pb_decode_open_substream(ctx, &old_length))
-                    return false;
-                
-                while (ctx->bytes_left)
-                {
-                    if (*size >= allocated_size)
-                    {
-                        // Grow the array size.
-                        // This tries to estimate the number of remaining entries to minimize
-                        // the number of reallocs needed.
-                        pb_size_t remain = get_packed_array_size(ctx, field);
-
-                        if (!expand_and_zero_repeated_field(ctx, field, remain))
-                        {
-                            status = false;
-                            break;
-                        }
-
-                        allocated_size += remain;
-                    }
-
-                    /* Decode the array entry */
-                    if (!decode_basic_field(ctx, field))
-                    {
-                        status = false;
-                        break;
-                    }
-                    
-                    (*size)++;
-                    field->pData = (char*)field->pData + field->data_size;
-                }
-
-                if (!pb_decode_close_substream(ctx, old_length))
-                    return false;
-                
-                return status;
-            }
-            else
-            {
-                /* Normal repeated field, i.e. each item has its own tag.
-                 * We decode as many consecutive items as there are, to
-                 * reduce the number of separate allocations.
-                 */
-                pb_size_t *size = (pb_size_t*)field->pSize;
-                pb_size_t remain = get_array_size(ctx, wire_type, field);
+                // Grow the array size.
+                // This tries to estimate the number of remaining entries to minimize
+                // the number of reallocs needed.
+                pb_size_t remain = get_packed_array_size(ctx, field);
 
                 if (!expand_and_zero_repeated_field(ctx, field, remain))
-                    return false;
-
-                while (remain > 0)
                 {
-                    // Decode field data
-                    (*size)++;
-                    remain--;
-                    if (!decode_basic_field(ctx, field))
-                    {
-                        return false;
-                    }
-
-                    // Decode tag for the following field
-                    if (remain > 0)
-                    {
-                        pb_tag_t new_tag;
-                        pb_wire_type_t new_wt;
-                        bool eof;
-                        if (!pb_decode_tag(ctx, &new_wt, &new_tag, &eof))
-                        {
-                            return false;
-                        }
-
-                        if (new_tag != field->tag || new_wt != wire_type)
-                        {
-                            // Shouldn't happen
-                            PB_OPT_ASSERT(false);
-                            PB_RETURN_ERROR(ctx, "wrong tag");
-                        }
-
-                        field->pData = (char*)field->pData + field->data_size;
-                    }
+                    status = false;
+                    break;
                 }
 
-                return true;
+                allocated_size += remain;
             }
-
-        default:
-            PB_RETURN_ERROR(ctx, "invalid field type");
-    }
+            else
 #endif
-}
+            {
+                PB_SET_ERROR(ctx, "array overflow");
+                status = false;
+                break;
+            }
+        }
 
+        // Decode the array entry
+        if (!decode_basic_field(ctx, field))
+        {
+            status = false;
+            break;
+        }
+
+        (*size)++;
+        field->pData = (char*)field->pData + field->data_size;
+    }
+
+    if (!pb_decode_close_substream(ctx, old_length))
+        return false;
+
+    return status;
+}
 
 /*********************
  * Decode all fields *
@@ -2032,28 +2017,25 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
         if (PB_LTYPE_IS_SUBMSG(iter->type) && PB_ATYPE(iter->type) != PB_ATYPE_CALLBACK)
         {
             // Descend into submessage decoding
-            if (wire_type != PB_WT_STRING)
-            {
-                PB_SET_ERROR(ctx, "wrong wire type");
-                return PB_WALK_EXIT_ERR;
-            }
-
             retval = decode_submsg(ctx, state);
         }
-        else if (PB_ATYPE(iter->type) == PB_ATYPE_STATIC)
+        else if (PB_HTYPE(iter->type) == PB_HTYPE_REPEATED)
         {
-            if (!decode_static_field(ctx, wire_type, iter))
-                return PB_WALK_EXIT_ERR;
-        }
-        else if (PB_ATYPE(iter->type) == PB_ATYPE_POINTER)
-        {
-            if (!decode_pointer_field(ctx, wire_type, iter))
-                return PB_WALK_EXIT_ERR;
+            if (wire_type == PB_WT_STRING && PB_LTYPE(iter->type) <= PB_LTYPE_LAST_PACKABLE)
+            {
+                if (!decode_packed_array(ctx, iter))
+                    retval = PB_WALK_EXIT_ERR;
+            }
+            else
+            {
+                if (!decode_array(ctx, wire_type, iter))
+                    retval = PB_WALK_EXIT_ERR;
+            }
         }
         else
         {
-            PB_SET_ERROR(ctx, "invalid field type");
-            return PB_WALK_EXIT_ERR;
+            if (!decode_scalar_field(ctx, iter))
+                retval = PB_WALK_EXIT_ERR;
         }
 
 #if !PB_NO_FIXED_COUNT
