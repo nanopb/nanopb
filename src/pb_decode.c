@@ -1527,10 +1527,10 @@ static bool decode_callback_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type
     // When decoding varint-type fields from a stream we need to be able to read ahead
     // in order to determine the field payload length.
     // Note: we must restore this before return from the function
-    const pb_byte_t *orig_rdpos;
     bool use_tmp_buffer = false;
-    pb_byte_t *orig_buffer;
-    pb_size_t orig_buffer_size;
+    const pb_byte_t *orig_rdpos = NULL;
+    pb_byte_t *orig_buffer = NULL;
+    pb_size_t orig_buffer_size = 0;
     pb_byte_t tmp_buffer[PB_VARINT_MAX_LENGTH];
     if (wire_type == PB_WT_VARINT
         && ctx->stream_callback != NULL
@@ -1619,6 +1619,8 @@ static bool decode_callback_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type
             status = false;
             break;
         }
+#else
+        PB_UNUSED(handled);
 #endif
 
         if (ctx->bytes_left == prev_bytes_left || ctx->bytes_left == 0)
