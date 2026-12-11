@@ -157,12 +157,12 @@ bool checkreturn pb_write(pb_encode_ctx_t *ctx, const pb_byte_t *buf, pb_size_t 
     if (count == 0)
         return true;
 
-    pb_size_t new_bytes_written = ctx->bytes_written + count;
-    if (new_bytes_written < ctx->bytes_written ||
-        new_bytes_written > ctx->max_size)
+    PB_OPT_ASSERT(ctx->bytes_written <= ctx->max_size);
+    if (count > ctx->max_size - ctx->bytes_written)
     {
         PB_RETURN_ERROR(ctx, "stream full");
     }
+    pb_size_t new_bytes_written = ctx->bytes_written + count;
 
     if (ctx->flags & PB_ENCODE_CTX_FLAG_SIZING)
     {
