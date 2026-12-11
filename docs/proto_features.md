@@ -100,10 +100,6 @@ In nanopb it maps to a generated structure:
 Similarly to string fields described above, the maximum size can be set using either the C preprocessor symbol or using `max_size` [generator option](reference_generator.md).
 Unlike strings, there is no null terminator and the length of the data is indicated by the `size` member.
 
-Depending on compiler, the maximum length checking may not be exact.
-If the compiler inserts padding after the `bytes` member, there may be a few extra bytes worth
-of space in the field.
-
 For `FT_POINTER` fields, the structure used contains a pointer to the data payload:
 
     typedef struct pb_bytes_s {

@@ -15,7 +15,7 @@ message StringMessage {
 }
 
 message BytesMessage {
-    required bytes data = 1 [(nanopb).max_size = 16];
+    required bytes data = 1 [(nanopb).max_size = 9];
 }
 
 message CallbackArray {

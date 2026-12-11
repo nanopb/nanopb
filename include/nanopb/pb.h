@@ -1185,15 +1185,15 @@ typedef struct {
 #define PB_AS_PTR_PB_HTYPE_FIXARRAY(structname, fieldname) pb_arraysize(structname, fieldname[0])
 
 /* Data size of the field */
-#define PB_DATA_SIZE_STATIC(htype, ltype, structname, fieldname) PB_DS ## htype(structname, fieldname)
+#define PB_DATA_SIZE_STATIC(htype, ltype, structname, fieldname) PB_DS ## htype(ltype, structname, fieldname)
 #define PB_DATA_SIZE_POINTER(htype, ltype, structname, fieldname) PB_DS_PTR ## htype(ltype, structname, fieldname)
 #define PB_DATA_SIZE_CALLBACK(htype, ltype, structname, fieldname) PB_DS_CB ## htype(structname, fieldname)
-#define PB_DS_PB_HTYPE_REQUIRED(structname, fieldname) pb_membersize(structname, fieldname)
-#define PB_DS_PB_HTYPE_SINGULAR(structname, fieldname) pb_membersize(structname, fieldname)
-#define PB_DS_PB_HTYPE_OPTIONAL(structname, fieldname) pb_membersize(structname, fieldname)
-#define PB_DS_PB_HTYPE_ONEOF(structname, fieldname) pb_membersize(structname, PB_ONEOF_NAME(FULL, fieldname))
-#define PB_DS_PB_HTYPE_REPEATED(structname, fieldname) pb_membersize(structname, fieldname[0])
-#define PB_DS_PB_HTYPE_FIXARRAY(structname, fieldname) pb_membersize(structname, fieldname[0])
+#define PB_DS_PB_HTYPE_REQUIRED(ltype, structname, fieldname) PB_DS ## ltype(structname, fieldname)
+#define PB_DS_PB_HTYPE_SINGULAR(ltype, structname, fieldname) PB_DS ## ltype(structname, fieldname)
+#define PB_DS_PB_HTYPE_OPTIONAL(ltype, structname, fieldname) PB_DS ## ltype(structname, fieldname)
+#define PB_DS_PB_HTYPE_ONEOF(ltype, structname, fieldname) PB_DS ## ltype(structname, PB_ONEOF_NAME(FULL, fieldname))
+#define PB_DS_PB_HTYPE_REPEATED(ltype, structname, fieldname) PB_DS ## ltype(structname, fieldname[0])
+#define PB_DS_PB_HTYPE_FIXARRAY(ltype, structname, fieldname) PB_DS ## ltype(structname, fieldname[0])
 #define PB_DS_PTR_PB_HTYPE_REQUIRED(ltype, structname, fieldname) PB_DS_PTR ## ltype(structname, fieldname)
 #define PB_DS_PTR_PB_HTYPE_SINGULAR(ltype, structname, fieldname) PB_DS_PTR ## ltype(structname, fieldname)
 #define PB_DS_PTR_PB_HTYPE_OPTIONAL(ltype, structname, fieldname) PB_DS_PTR ## ltype(structname, fieldname)
@@ -1206,6 +1206,30 @@ typedef struct {
 #define PB_DS_CB_PB_HTYPE_ONEOF(structname, fieldname) pb_membersize(structname, PB_ONEOF_NAME(FULL, fieldname))
 #define PB_DS_CB_PB_HTYPE_REPEATED(structname, fieldname) pb_membersize(structname, fieldname)
 #define PB_DS_CB_PB_HTYPE_FIXARRAY(structname, fieldname) pb_membersize(structname, fieldname)
+
+/* To avoid padding bytes being counted to PB_LTYPE_BYTES field size,
+ * we need to specialize the data size based on LTYPE */
+#define PB_DS_PB_LTYPE_BOOL(structname, fieldname)               pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_BYTES(structname, fieldname)              (pb_membersize(structname, fieldname.bytes) + offsetof(pb_bytes_array_t, bytes))
+#define PB_DS_PB_LTYPE_DOUBLE(structname, fieldname)             pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_ENUM(structname, fieldname)               pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_UENUM(structname, fieldname)              pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_FIXED32(structname, fieldname)            pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_FIXED64(structname, fieldname)            pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_FLOAT(structname, fieldname)              pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_INT32(structname, fieldname)              pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_INT64(structname, fieldname)              pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_MESSAGE(structname, fieldname)            pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_MSG_W_CB(structname, fieldname)           pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_SFIXED32(structname, fieldname)           pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_SFIXED64(structname, fieldname)           pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_SINT32(structname, fieldname)             pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_SINT64(structname, fieldname)             pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_STRING(structname, fieldname)             pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_UINT32(structname, fieldname)             pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_UINT64(structname, fieldname)             pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_EXTENSION(structname, fieldname)          pb_membersize(structname, fieldname)
+#define PB_DS_PB_LTYPE_FIXED_LENGTH_BYTES(structname, fieldname) pb_membersize(structname, fieldname)
 
 /* Because PB_LTYPE_BYTES with pointer allocation uses a special wrapper struct,
  * we need to specialize the data size based on LTYPE */

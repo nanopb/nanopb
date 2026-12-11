@@ -328,6 +328,28 @@ int main()
             && dest.data_count == 1 && dest.data[0] == 1))
     }
 
+    {
+        pb_decode_ctx_t s;
+        BytesMessage dest;
+
+        COMMENT("Testing pb_decode with bytes fields")
+        TEST((S(&s,"\x0A\x00"), pb_decode(&s, BytesMessage_fields, &dest))
+             && dest.data.size == 0)
+        TEST((S(&s,"\x0A\x01\xAA"), pb_decode(&s, BytesMessage_fields, &dest))
+             && dest.data.size == 1 && dest.data.bytes[0] == 0xAA)
+        TEST((S(&s,"\x0A\x09\x01\x02\x03\x04\x05\x06\x07\x08\x09"),
+                pb_decode(&s, BytesMessage_fields, &dest))
+             && dest.data.size == 9
+             && dest.data.bytes[0] == 0x01
+             && dest.data.bytes[8] == 0x09)
+
+        // Check that the length check is exact even in presence of
+        // compiler padding bytes.
+        TEST((S(&s,"\x0A\x0A\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A"),
+                !pb_decode(&s, BytesMessage_fields, &dest))
+             && COMPARE_ERRMSG(&s, "bytes overflow"))
+    }
+
 #if !PB_NO_STRUCT_FIELD_CALLBACK
     {
         pb_decode_ctx_t s;
