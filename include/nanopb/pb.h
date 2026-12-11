@@ -706,7 +706,7 @@ typedef uint_least16_t pb_type_t;
 #endif
 
 /* Data type used for storing stream, field and array sizes.
- * If large descriptor is disabled, all messages are limited to max 4 kB
+ * If large descriptor is disabled, static messages are limited to max 4 kB
  * and we can use 16-bit size type.
  */
 #if defined(PB_SIZE_T_OVERRIDE)

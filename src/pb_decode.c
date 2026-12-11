@@ -414,6 +414,14 @@ void pb_init_decode_ctx_for_callback(pb_decode_ctx_t *ctx,
  * Helper functions *
  ********************/
 
+// Multiply data item size by array count.
+// Avoids overflows until the result exceeds size_t capacity,
+// which in turn is checked for in pb_allocate_field().
+static inline size_t multiply_size(pb_size_t data_size, pb_size_t count)
+{
+    return (size_t)data_size * (size_t)count;
+}
+
 // Decode an unsigned varint from memory buffer.
 // Buffer should be at least 10 bytes long.
 // Returns number of bytes read, or 0 on failure.
@@ -993,13 +1001,13 @@ static bool expand_and_zero_repeated_field(pb_decode_ctx_t *ctx, pb_field_iter_t
             if (!pb_allocate_field(ctx, ptr, field->data_size, (pb_size_t)(*size + new_entries)))
                 return false;
 
-            field->pData = (char*)*ptr + (size_t)field->data_size * (size_t)(*size);
-            memset(field->pData, 0, (size_t)new_entries * (size_t)field->data_size);
+            field->pData = (char*)*ptr + multiply_size(field->data_size, (*size));
+            memset(field->pData, 0, multiply_size(field->data_size, new_entries));
         }
         else
         {
             PB_OPT_ASSERT(ptr != NULL);
-            field->pData = (char*)*ptr + (size_t)field->data_size * (size_t)(*size);
+            field->pData = (char*)*ptr + multiply_size(field->data_size, (*size));
         }
 
 #else
@@ -1008,13 +1016,13 @@ static bool expand_and_zero_repeated_field(pb_decode_ctx_t *ctx, pb_field_iter_t
     }
     else
     {
-        field->pData = (char*)field->pField + (size_t)field->data_size * (size_t)(*size);
+        field->pData = (char*)field->pField + multiply_size(field->data_size, (*size));
 
         // Note: static fixed count arrays are memset already in pb_init_static_field() and must
         // not be memset again, because that could overwrite pointers.
         if (!is_fixarray)
         {
-            memset(field->pData, 0, (size_t)new_entries * (size_t)field->data_size);
+            memset(field->pData, 0, multiply_size(field->data_size, new_entries));
         }
     }
 
@@ -1077,7 +1085,7 @@ static pb_walk_retval_t pb_init_static_field(pb_walk_state_t *state)
         else
         {
             /* Initialize to zeros */
-            memset(iter->pData, 0, (size_t)iter->data_size * (size_t)iter->array_size);
+            memset(iter->pData, 0, multiply_size(iter->data_size, iter->array_size));
         }
     }
 
@@ -1328,7 +1336,7 @@ static bool checkreturn decode_array(pb_decode_ctx_t *ctx, pb_wire_type_t wire_t
         if (*size >= field->array_size)
             PB_RETURN_ERROR(ctx, "array overflow");
 
-        field->pData = (char*)field->pField + field->data_size * (*size);
+        field->pData = (char*)field->pField + multiply_size(field->data_size, (*size));
     }
 
     while (remain > 0)
@@ -1389,7 +1397,7 @@ static bool checkreturn decode_packed_array(pb_decode_ctx_t *ctx, pb_field_iter_
     }
     else
     {
-        field->pData = (char*)field->pField + field->data_size * (*size);
+        field->pData = (char*)field->pField + multiply_size(field->data_size, (*size));
         allocated_size = field->array_size;
     }
 
@@ -2277,9 +2285,10 @@ bool pb_allocate_field(pb_decode_ctx_t *ctx, void **ptr, pb_size_t data_size, pb
      * Multiplication is safe as long as only half of bits are set
      * in either multiplicand.
      */
+    if (array_size > 1)
     {
-        const pb_size_t check_limit = (pb_size_t)1 << (pb_size_t)(sizeof(pb_size_t) * 4);
-        if (data_size >= check_limit || array_size >= check_limit)
+        pb_size_t upper_bits = (data_size | array_size) >> (sizeof(pb_size_t) * 4u);
+        if (upper_bits != 0)
         {
             if (PB_SIZE_MAX / array_size < data_size)
             {
@@ -2288,7 +2297,7 @@ bool pb_allocate_field(pb_decode_ctx_t *ctx, void **ptr, pb_size_t data_size, pb
         }
     }
 
-    pb_size_t bytes = array_size * data_size;
+    size_t bytes = multiply_size(data_size, array_size);
     void *new_ptr = NULL;
 
 #ifdef __AVR__

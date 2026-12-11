@@ -117,7 +117,7 @@ static bool validate_data_pointer(pb_field_iter_t *iter, void *ptr)
         count = iter->array_size;
     }
 
-    if (queryptr >= baseptr + iter->data_size * count)
+    if (queryptr >= baseptr + (size_t)iter->data_size * count)
         return false; // Past the end of the field
 
     // Alignment should always be correct if pointer is otherwise valid
