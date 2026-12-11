@@ -190,7 +190,10 @@ static bool write_limits(pb_encode_ctx_t *stream, const pb_field_iter_t *field, 
     limits.uint64_max = UINT64_MAX;
     limits.enum_min   = HugeEnum_Negative;
     limits.enum_max   = HugeEnum_Positive;
+
+#if !PB_NO_LARGEMSG
     limits.largetag   = 1001;
+#endif
    
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_submessage(stream, Limits_fields, &limits);
@@ -198,7 +201,11 @@ static bool write_limits(pb_encode_ctx_t *stream, const pb_field_iter_t *field, 
 
 static bool write_ds8(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
+#if !PB_NO_LARGEMSG
     DescriptorSize8 ds8 = {9991,9992};
+#else
+    DescriptorSize8 ds8 = {9991};
+#endif
 
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_submessage(stream, DescriptorSize8_fields, &ds8);

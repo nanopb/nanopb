@@ -63,7 +63,7 @@ bool raw_decode(pb_decode_ctx_t *stream, const char *indent)
 
     while (stream->bytes_left)
     {
-        uint32_t tag;
+        pb_tag_t tag;
         pb_wire_type_t wire_type;
         bool eof;
         int position = g_position;
@@ -152,7 +152,7 @@ bool raw_decode(pb_decode_ctx_t *stream, const char *indent)
                 }
                 else
                 {
-                    char prefix[8];
+                    char prefix[10];
                     snprintf(prefix, sizeof(prefix), "f%d> ", (int)tag);
                     
                     printf(", string len %d bytes, attempting recursive decode\n",

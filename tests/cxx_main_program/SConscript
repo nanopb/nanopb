@@ -3,6 +3,8 @@
 
 Import("env")
 
+env.SkipTestIfFlag('PB_NO_LARGEMSG')
+
 env = env.Clone()
 env.Append(CPPDEFINES = {'PB_NO_MALLOC': '1'})
 

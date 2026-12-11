@@ -9,7 +9,7 @@ typedef struct {
     size_t position;
 } stream_state_t;
 
-static pb_size_t stream_callback(pb_decode_ctx_t *stream, pb_byte_t *buf, size_t count)
+static pb_size_t stream_callback(pb_decode_ctx_t *stream, pb_byte_t *buf, pb_size_t count)
 {
     stream_state_t *state = stream->stream_callback_state;
 

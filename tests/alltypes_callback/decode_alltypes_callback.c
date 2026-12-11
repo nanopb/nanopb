@@ -223,7 +223,10 @@ static bool read_limits(pb_decode_ctx_t *stream, const pb_field_iter_t *field, v
     TEST(decoded.uint64_max == UINT64_MAX);
     TEST(decoded.enum_min   == HugeEnum_Negative);
     TEST(decoded.enum_max   == HugeEnum_Positive);
+
+#if !PB_NO_LARGEMSG
     TEST(decoded.largetag   == 1001);
+#endif
     
     return true;
 }

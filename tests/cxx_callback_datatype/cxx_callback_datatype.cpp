@@ -54,7 +54,7 @@ int main() {
 
 
 	std::vector<uint8_t> serialized;
-	size_t size = 0;
+	pb_size_t size = 0;
 	pb_get_encoded_size(&size, TestMessage_fields, &source);
 	serialized.resize(size);
 

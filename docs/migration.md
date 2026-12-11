@@ -183,8 +183,7 @@ Their APIs have seen small changes to better accommodate other changes in the co
 **Rationale:** Previously stream structures used platform `size_t` for the lengths.
 In practice the lengths will not be longer than `pb_size_t` can fit.
 Using `pb_size_t` everywhere avoids unnecessary casts and bound checks.
-The `size_t` is still retained in function call APIs that interface with system, such as read/write/realloc.
-The data type of `pb_size_t` is always smaller or equal to `size_t`.
+The data type of `pb_size_t` is normally equal to `size_t`, but can be smaller if `PB_NO_LARGEMSG` or `PB_SIZE_T_OVERRIDE` is set.
 
 **Required actions:** In some cases `SIZE_MAX` in user code may need to be replaced with `PB_SIZE_MAX` to silence compiler warnings.
 

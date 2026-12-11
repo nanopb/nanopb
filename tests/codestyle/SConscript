@@ -37,6 +37,9 @@ if env.WhereIs('clang-tidy'):
     env.Append(CLANGTIDY_ARGS = '-warnings-as-errors=\'*\' ')
     env.Append(CLANGTIDY_CCFLAGS = '-std=c99 -I$NANOPB_INCLUDE ')
 
+    for flag in env.get('PBFLAGS', '').split():
+        env.Append(CLANGTIDY_CCFLAGS = ' -D%s=1 ' % flag)
+
     env.Command('pb_decode.clang-tidy', '$NANOPB/src/pb_decode.c',
         'clang-tidy $CLANGTIDY_ARGS $SOURCE -- $CLANGTIDY_CCFLAGS && echo > $TARGET')
 

@@ -2,6 +2,8 @@
 
 Import("env")
 
+env.SkipTestIfFlag('PB_NO_LARGEMSG')
+
 env.NanopbProto("options")
 env.Object('options.pb.c')
 env.Match('options_h.matched', ['options.pb.h', 'options_h.expected'])

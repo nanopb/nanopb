@@ -32,6 +32,7 @@
 #ifndef FUZZTEST_MAX_STANDALONE_BUFSIZE
 #define FUZZTEST_MAX_STANDALONE_BUFSIZE 16384
 #endif
+
 static size_t g_bufsize = FUZZTEST_BUFSIZE;
 
 /* Focusing on a single test case at a time improves fuzzing performance.
@@ -524,6 +525,9 @@ int main(int argc, char **argv)
         if (g_bufsize > FUZZTEST_MAX_STANDALONE_BUFSIZE)
             g_bufsize = FUZZTEST_MAX_STANDALONE_BUFSIZE;
 
+        if (g_bufsize > PB_SIZE_MAX)
+            g_bufsize = PB_SIZE_MAX;
+
         random_set_seed(strtoul(argv[1], NULL, 0));
         iterations = (argc >= 3) ? atol(argv[2]) : 10000;
 
@@ -538,6 +542,9 @@ int main(int argc, char **argv)
         /* Run as a stub for afl-fuzz and similar */
         uint8_t *buffer;
         size_t msglen;
+
+        if (g_bufsize > PB_SIZE_MAX)
+            g_bufsize = PB_SIZE_MAX;
 
         buffer = malloc_with_check(g_bufsize);
 

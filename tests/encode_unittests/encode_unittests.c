@@ -385,7 +385,7 @@ int main()
 
     {
         IntegerContainer msg = {{5, {1,2,3,4,5}}};
-        size_t size;
+        pb_size_t size;
         
         COMMENT("Test pb_get_encoded_size.")
         TEST(pb_get_encoded_size(&size, IntegerContainer_fields, &msg) &&

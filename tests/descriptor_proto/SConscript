@@ -2,6 +2,8 @@
 
 Import('env')
 
+env.SkipTestIfFlag('PB_NO_LARGEMSG')
+
 if env.get('EMBEDDED') != 'AVR':
     opts = env.Clone()
     opts.Append(CPPDEFINES = {'PB_FIELD_32BIT': 1})

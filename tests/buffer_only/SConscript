@@ -3,6 +3,8 @@
 
 Import("env")
 
+env.SkipTestIfFlag('PB_NO_LARGEMSG')
+
 # Take copy of the files for custom build.
 c = Copy("$TARGET", "$SOURCE")
 env.Command("alltypes.pb.h", "$BUILD/alltypes/alltypes.pb.h", c)

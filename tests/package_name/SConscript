@@ -3,6 +3,8 @@
 
 Import("env")
 
+env.SkipTestIfFlag('PB_NO_LARGEMSG')
+
 def set_pkgname(src, dst, pkgname):
     data = open(str(src)).read()
     placeholder = '// package name placeholder'

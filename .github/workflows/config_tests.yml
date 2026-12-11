@@ -6,7 +6,7 @@ on:
 
 jobs:
   test_linux:
-    name: Test with clang on Ubuntu
+    name: Test configs with clang on Ubuntu
     runs-on: ubuntu-latest
 
     steps:
@@ -34,6 +34,12 @@ jobs:
           rm -rf build
           scons PBFLAGS="PB_NO_ERRMSG" CC=clang CXX=clang++
 
+      - name: Test with PB_NO_LARGEMSG
+        run: |
+          cd nanopb/tests
+          rm -rf build
+          scons PBFLAGS="PB_NO_LARGEMSG" CC=clang CXX=clang++
+
       - name: Test with PB_NO_DEFAULT_ALLOCATOR PB_NO_DEFAULT_VALUES
         run: |
           cd nanopb/tests
@@ -58,8 +64,8 @@ jobs:
           rm -rf build
           scons PBFLAGS="PB_NO_NAME_FIELD_CALLBACK PB_NO_STRUCT_FIELD_CALLBACK" CC=clang CXX=clang++
 
-      - name: Test with PB_NO_MALLOC PB_NO_RECURSION PB_NO_ERRMSG
+      - name: Test with PB_NO_MALLOC PB_NO_RECURSION PB_NO_ERRMSG PB_NO_LARGEMSG
         run: |
           cd nanopb/tests
           rm -rf build
-          scons PBFLAGS="PB_NO_MALLOC PB_NO_RECURSION PB_NO_ERRMSG" CC=clang CXX=clang++
+          scons PBFLAGS="PB_NO_MALLOC PB_NO_RECURSION PB_NO_ERRMSG PB_NO_LARGEMSG" CC=clang CXX=clang++
