@@ -3,11 +3,8 @@
 
 Import("env")
 
+env.SkipTestIfFlag('PB_NO_STREAM_CALLBACK')
+
 env.NanopbProto("test.proto")
-
-p = env.Program(["test.c",
-                 "test.pb.c",
-                 "$COMMON/pb_decode.o",
-                 "$COMMON/pb_common.o"])
-
+p = env.Program(["test.c", "test.pb.c", env['NANOPB_DECODER_OBJS']])
 env.RunTest(p)

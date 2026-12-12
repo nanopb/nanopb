@@ -1,0 +1,5 @@
+# Extra generator options that are used if the testcase
+# is built with PB_NO_LARGEMSG option.
+*.Limits.largetag         type:FT_IGNORE
+*.DescriptorSize8.second  type:FT_IGNORE
+*.DescriptorSize8         descriptorsize:DS_SMALL

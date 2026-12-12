@@ -1,6 +1,6 @@
 #include "validation.h"
 #include "malloc_wrappers.h"
-#include <pb_common.h>
+#include <nanopb/pb_common.h>
 #include <assert.h>
 
 void validate_static(pb_field_iter_t *iter)
@@ -44,7 +44,7 @@ void validate_static(pb_field_iter_t *iter)
         {
             /* Bytes length must be at most statically allocated size */
             pb_bytes_array_t *bytes = pData;
-            assert(PB_BYTES_ARRAY_T_ALLOCSIZE(bytes->size) <= iter->data_size);
+            assert(offsetof(pb_bytes_array_t, bytes) + bytes->size <= iter->data_size);
         }
         else if (PB_LTYPE(iter->type) == PB_LTYPE_BOOL)
         {
@@ -118,15 +118,12 @@ void validate_pointer(pb_field_iter_t *iter)
         else if (PB_LTYPE(iter->type) == PB_LTYPE_BYTES)
         {
             /* Bytes length must be at most statically allocated size */
-            const pb_bytes_array_t *bytes = pData;
+            const pb_bytes_t *bytes = (const pb_bytes_t*)iter->pData + i;
 
-            if (PB_HTYPE(iter->type) == PB_HTYPE_REPEATED)
+            if (bytes->size > 0)
             {
-                /* Bytes arrays are stored as array of pointers */
-                bytes = ((const pb_bytes_array_t**)iter->pData)[i];
+                assert(bytes->size <= get_allocation_size(bytes->bytes));
             }
-
-            assert(PB_BYTES_ARRAY_T_ALLOCSIZE(bytes->size) <= get_allocation_size(bytes));
         }
         else if (PB_LTYPE(iter->type) == PB_LTYPE_BOOL)
         {

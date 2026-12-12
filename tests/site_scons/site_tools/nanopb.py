@@ -10,8 +10,7 @@ Basic example
 myproto = env.NanopbProto("myproto")
 
 # Link nanopb core to the program
-env.Append(CPPPATH = "$NANOB")
-myprog = env.Program(["myprog.c", myproto, "$NANOPB/pb_encode.c", "$NANOPB/pb_decode.c"])
+myprog = env.Program(["myprog.c", myproto, env['NANOPB_SRC_FILES']])
 
 Configuration options
 ---------------------
@@ -52,7 +51,7 @@ def _detect_nanopb(env):
         return env['NANOPB']
 
     p = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
-    if os.path.isdir(p) and os.path.isfile(os.path.join(p, 'pb.h')):
+    if os.path.isdir(p) and os.path.isfile(os.path.join(p, 'src', 'pb_decode.c')):
         # Assume we are running under tests/site_scons/site_tools
         return p
 
@@ -82,7 +81,8 @@ def _detect_nanopb_generator(env):
         return env['ESCAPE'](generator_cmd)
     else:
         # Source package
-        return env['PYTHON'] + " " + env['ESCAPE'](os.path.join(env['NANOPB'], 'generator', 'nanopb_generator.py'))
+        env['NANOPB_GENERATOR_SOURCE'] = os.path.join(env['NANOPB'], 'generator', 'nanopb_generator.py')
+        return env['PYTHON'] + " " + env['ESCAPE'](env['NANOPB_GENERATOR_SOURCE'])
 
 def _detect_protoc(env):
     '''Find the path to the protoc compiler.'''
@@ -143,10 +143,16 @@ def _nanopb_proto_actions(source, target, env, for_signature):
         if not os.path.isabs(d): d = os.path.relpath(d, prefix)
         include_dirs += ' -I' + esc(d)
 
+    nanopb_flags = env['NANOPBFLAGS']
+    for optfile in source[1:]:
+        optfile = os.path.basename(str(optfile))
+        if str(optfile).endswith('.options'):
+            if nanopb_flags and not nanopb_flags.endswith(','): nanopb_flags += ','
+            nanopb_flags += '-f%s' % optfile
+
     # when generating .pb.cpp sources, instead of pb.h generate .pb.hpp headers
     source_extension = os.path.splitext(str(target[0]))[1]
     header_extension = '.h' + source_extension[2:]
-    nanopb_flags = env['NANOPBFLAGS']
     if nanopb_flags:
       nanopb_flags = '--source-extension=%s,--header-extension=%s,%s:.' % (source_extension, header_extension, nanopb_flags)
     else:
@@ -161,14 +167,15 @@ def _nanopb_proto_emitter(target, source, env):
     header_extension = '.h' + source_extension[2:]
     target.append(basename + '.pb' + header_extension)
 
+    if 'NANOPB_GENERATOR_SOURCE' in env:
+        # Regenerate if the generator source code changes
+        source.append(File(env['NANOPB_GENERATOR_SOURCE']))
+
     # This is a bit of a hack. protoc include paths work the sanest
     # when the working directory is the same as the source root directory.
     # To get that directory in _nanopb_proto_actions, we add SConscript to
     # the list of source files.
     source.append(File("SConscript"))
-
-    if os.path.exists(basename + '.options'):
-        source.append(basename + '.options')
 
     return target, source
 
@@ -188,13 +195,16 @@ def generate(env):
     '''Add Builder for nanopb protos.'''
 
     env['NANOPB'] = _detect_nanopb(env)
+    env['NANOPB_INCLUDE'] = '$NANOPB/include'
     env['PROTOC'] = _detect_protoc(env)
     env['PROTOCFLAGS'] = _detect_protocflags(env)
     env['PYTHON'] = _detect_python(env)
     env['NANOPB_GENERATOR'] = _detect_nanopb_generator(env)
+    env['NANOPB_SRC_FILES'] = ['$NANOPB/src/pb_decode.c', '$NANOPB/src/pb_encode.c', '$NANOPB/src/pb_common.c']
     env.SetDefault(NANOPBFLAGS = '')
 
     env.SetDefault(PROTOCPATH = [".", os.path.join(env['NANOPB'], 'generator', 'proto')])
+    env.Append(CPPPATH = "$NANOPB_INCLUDE")
 
     env.SetDefault(NANOPB_PROTO_CMD = '$PROTOC $PROTOCFLAGS --nanopb_out=$NANOPBFLAGS:. $SOURCES')
     env['BUILDERS']['NanopbProto'] = _nanopb_proto_builder

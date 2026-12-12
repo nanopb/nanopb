@@ -6,7 +6,10 @@ env.NanopbProto(["alltypes", "alltypes.options"])
 
 # Define the compilation options
 opts = env.Clone()
-opts.Append(CPPDEFINES = {'PB_WITHOUT_64BIT': 1, 'HAVE_STDINT_H': 0, 'PB_SYSTEM_HEADER': '\\"no_64bit_syshdr.h\\"'})
+opts.Append(CPPDEFINES = {'PB_WITHOUT_64BIT': 1,
+                          'HAVE_STDINT_H': 0,
+                          'PB_SYSTEM_HEADER': '\\"no_64bit_syshdr.h\\"',
+                          'PB_NO_MALLOC': 1})
 opts.Append(CPPPATH = "#without_64bit")
 
 if 'SYSHDR' in opts:
@@ -15,9 +18,9 @@ if 'SYSHDR' in opts:
 # Build new version of core
 strict = opts.Clone()
 strict.Append(CFLAGS = strict['CORECFLAGS'])
-strict.Object("pb_decode_no64bit.o", "$NANOPB/pb_decode.c")
-strict.Object("pb_encode_no64bit.o", "$NANOPB/pb_encode.c")
-strict.Object("pb_common_no64bit.o", "$NANOPB/pb_common.c")
+strict.Object("pb_decode_no64bit.o", "$NANOPB/src/pb_decode.c")
+strict.Object("pb_encode_no64bit.o", "$NANOPB/src/pb_encode.c")
+strict.Object("pb_common_no64bit.o", "$NANOPB/src/pb_common.c")
 
 # Now build and run the test normally.
 enc = opts.Program(["encode_alltypes.c", "alltypes.pb.c", "pb_encode_no64bit.o", "pb_common_no64bit.o"])

@@ -5,9 +5,10 @@
 #include <stdio.h>
 #include <string.h>
 #include "unittests.h"
+#include "test_helpers.h"
 #include "unittestproto.pb.h"
 
-bool streamcallback(pb_ostream_t *stream, const uint8_t *buf, size_t count)
+bool streamcallback(pb_encode_ctx_t *stream, const uint8_t *buf, pb_size_t count)
 {
     /* Allow only 'x' to be written */
     while (count--)
@@ -18,7 +19,7 @@ bool streamcallback(pb_ostream_t *stream, const uint8_t *buf, size_t count)
     return true;
 }
 
-bool fieldcallback(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+bool fieldcallback(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     int value = 0x55;
     if (!pb_encode_tag_for_field(stream, field))
@@ -26,7 +27,7 @@ bool fieldcallback(pb_ostream_t *stream, const pb_field_t *field, void * const *
     return pb_encode_varint(stream, value);
 }
 
-bool crazyfieldcallback(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+bool crazyfieldcallback(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     /* This callback writes different amount of data the second time. */
     uint32_t *state = (uint32_t*)arg;
@@ -41,10 +42,11 @@ bool crazyfieldcallback(pb_ostream_t *stream, const pb_field_t *field, void * co
  */
 #define WRITES(x, y) \
 memset(buffer, 0xAA, sizeof(buffer)), \
-s = pb_ostream_from_buffer(buffer, sizeof(buffer)), \
+pb_init_encode_ctx_for_buffer(&s, buffer, sizeof(buffer)), \
 (x) && \
 memcmp(buffer, y, sizeof(y) - 1) == 0 && \
-buffer[sizeof(y) - 1] == 0xAA
+buffer[sizeof(y) - 1] == 0xAA && \
+s.bytes_written == sizeof(y) - 1
 
 int main()
 {
@@ -53,7 +55,8 @@ int main()
     {
         uint8_t buffer1[] = "foobartest1234";
         uint8_t buffer2[sizeof(buffer1)];
-        pb_ostream_t stream = pb_ostream_from_buffer(buffer2, sizeof(buffer1));
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_for_buffer(&stream, buffer2, sizeof(buffer1));
         
         COMMENT("Test pb_write and pb_ostream_t");
         TEST(pb_write(&stream, buffer1, sizeof(buffer1)));
@@ -62,19 +65,37 @@ int main()
         TEST(stream.bytes_written == sizeof(buffer1));
     }
     
+#if !PB_NO_STREAM_CALLBACK
     {
         uint8_t buffer1[] = "xxxxxxx";
-        pb_ostream_t stream = {&streamcallback, 0, SIZE_MAX, 0};
-        
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_for_callback(&stream, &streamcallback, NULL, PB_SIZE_MAX, NULL, 0);
+
         COMMENT("Test pb_write with custom callback");
         TEST(pb_write(&stream, buffer1, 5));
         buffer1[0] = 'a';
         TEST(!pb_write(&stream, buffer1, 5));
     }
+#endif
+
+    {
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_sizing(&stream);
+        uint8_t buffer1[] = "xxxxxxx";
+
+        COMMENT("Test sizing streams");
+
+        TEST(pb_write(&stream, buffer1, 3))
+        TEST(stream.bytes_written == 3);
+
+        stream.max_size = 5;
+        TEST(!pb_write(&stream, buffer1, 3));
+        TEST(COMPARE_ERRMSG(&stream, "stream full"));
+    }
     
     {
         uint8_t buffer[30];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         
         COMMENT("Test pb_encode_varint")
         TEST(WRITES(pb_encode_varint(&s, 0), "\0"));
@@ -87,7 +108,7 @@ int main()
     
     {
         uint8_t buffer[50];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         
         COMMENT("Test pb_encode_varint 32-bit fast path")
         TEST(WRITES(pb_encode_varint(&s, 0x00000000), "\x00"));
@@ -109,7 +130,7 @@ int main()
     
     {
         uint8_t buffer[50];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         
         COMMENT("Test pb_encode_svarint 32-bit fast path")
         TEST(WRITES(pb_encode_svarint(&s, (int32_t)0x00000000), "\x00"));
@@ -132,7 +153,7 @@ int main()
     
     {
         uint8_t buffer[30];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         
         COMMENT("Test pb_encode_tag")
         TEST(WRITES(pb_encode_tag(&s, PB_WT_STRING, 5), "\x2A"));
@@ -141,7 +162,7 @@ int main()
     
     {
         uint8_t buffer[30];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         pb_field_iter_t field;
         field.tag = 10;
 
@@ -161,7 +182,7 @@ int main()
     
     {
         uint8_t buffer[30];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         
         COMMENT("Test pb_encode_string")
         TEST(WRITES(pb_encode_string(&s, (const uint8_t*)"abcd", 4), "\x04""abcd"));
@@ -171,7 +192,7 @@ int main()
     
     {
         uint8_t buffer[30];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         uint8_t value = 1;
         int32_t max = INT32_MAX;
         int32_t min = INT32_MIN;
@@ -208,37 +229,39 @@ int main()
     
     {
         uint8_t buffer[30];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         float fvalue;
         double dvalue;
         pb_field_iter_t field;
         
-        COMMENT("Test pb_enc_fixed using float")
+        COMMENT("Test encode_basic_field using float")
+        field.tag = 2;
         field.type = PB_LTYPE_FIXED32;
         field.data_size = sizeof(fvalue);
         field.pData = &fvalue;
         fvalue = 0.0f;
-        TEST(WRITES(pb_enc_fixed(&s, &field), "\x00\x00\x00\x00"))
+        TEST(WRITES(encode_basic_field(&s, &field), "\x15\x00\x00\x00\x00"))
         fvalue = 99.0f;
-        TEST(WRITES(pb_enc_fixed(&s, &field), "\x00\x00\xc6\x42"))
+        TEST(WRITES(encode_basic_field(&s, &field), "\x15\x00\x00\xc6\x42"))
         fvalue = -12345678.0f;
-        TEST(WRITES(pb_enc_fixed(&s, &field), "\x4e\x61\x3c\xcb"))
+        TEST(WRITES(encode_basic_field(&s, &field), "\x15\x4e\x61\x3c\xcb"))
     
-        COMMENT("Test pb_enc_fixed using double")
+        COMMENT("Test encode_basic_field using double")
+        field.tag = 2;
         field.type = PB_LTYPE_FIXED64;
         field.data_size = sizeof(dvalue);
         field.pData = &dvalue;
         dvalue = 0.0;
-        TEST(WRITES(pb_enc_fixed(&s, &field), "\x00\x00\x00\x00\x00\x00\x00\x00"))
+        TEST(WRITES(encode_basic_field(&s, &field), "\x11\x00\x00\x00\x00\x00\x00\x00\x00"))
         dvalue = 99.0;
-        TEST(WRITES(pb_enc_fixed(&s, &field), "\x00\x00\x00\x00\x00\xc0\x58\x40"))
+        TEST(WRITES(encode_basic_field(&s, &field), "\x11\x00\x00\x00\x00\x00\xc0\x58\x40"))
         dvalue = -12345678.0;
-        TEST(WRITES(pb_enc_fixed(&s, &field), "\x00\x00\x00\xc0\x29\x8c\x67\xc1"))
+        TEST(WRITES(encode_basic_field(&s, &field), "\x11\x00\x00\x00\xc0\x29\x8c\x67\xc1"))
     }
     
     {
         uint8_t buffer[30];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         struct { pb_size_t size; uint8_t bytes[5]; } value = {5, {'x', 'y', 'z', 'z', 'y'}};
         pb_field_iter_t field;
         pb_field_iter_begin(&field, BytesMessage_fields, &value);
@@ -251,7 +274,7 @@ int main()
     
     {
         uint8_t buffer[30];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         char value[30] = "xyzzy";
         pb_field_iter_t field;
         pb_field_iter_begin(&field, StringMessage_fields, &value);
@@ -267,7 +290,7 @@ int main()
     
     {
         uint8_t buffer[10];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         IntegerArray msg = {5, {1, 2, 3, 4, 5}};
         
         COMMENT("Test pb_encode with int32 array")
@@ -283,7 +306,7 @@ int main()
     
     {
         uint8_t buffer[10];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         FloatArray msg = {1, {99.0f}};
         
         COMMENT("Test pb_encode with float array")
@@ -300,21 +323,22 @@ int main()
     
     {
         uint8_t buffer[50];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         FloatArray msg = {1, {99.0f}};
         
         COMMENT("Test array size limit in pb_encode")
         
-        s = pb_ostream_from_buffer(buffer, sizeof(buffer));
+        pb_init_encode_ctx_for_buffer(&s, buffer, sizeof(buffer));
         TEST((msg.data_count = 10) && pb_encode(&s, FloatArray_fields, &msg))
         
-        s = pb_ostream_from_buffer(buffer, sizeof(buffer));
+        pb_init_encode_ctx_for_buffer(&s, buffer, sizeof(buffer));
         TEST((msg.data_count = 11) && !pb_encode(&s, FloatArray_fields, &msg))
     }
     
+#if !PB_NO_STRUCT_FIELD_CALLBACK
     {
         uint8_t buffer[10];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         CallbackArray msg;
         
         msg.data.funcs.encode = &fieldcallback;
@@ -322,10 +346,11 @@ int main()
         COMMENT("Test pb_encode with callback field.")
         TEST(WRITES(pb_encode(&s, CallbackArray_fields, &msg), "\x08\x55"))
     }
+#endif
     
     {
         uint8_t buffer[10];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         IntegerContainer msg = {{5, {1,2,3,4,5}}};
         
         COMMENT("Test pb_encode with packed array in a submessage.")
@@ -335,7 +360,7 @@ int main()
     
     {
         uint8_t buffer[32];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         BytesMessage msg = {{3, "xyz"}};
         
         COMMENT("Test pb_encode with bytes message.")
@@ -349,26 +374,28 @@ int main()
     
     {
         uint8_t buffer[20];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         IntegerContainer msg = {{5, {1,2,3,4,5}}};
         
         COMMENT("Test pb_encode_delimited.")
-        TEST(WRITES(pb_encode_delimited(&s, IntegerContainer_fields, &msg),
+        TEST(WRITES((s.flags |= PB_ENCODE_CTX_FLAG_DELIMITED,
+                    pb_encode(&s, IntegerContainer_fields, &msg)),
                     "\x09\x0A\x07\x0A\x05\x01\x02\x03\x04\x05"))
     }
 
     {
         IntegerContainer msg = {{5, {1,2,3,4,5}}};
-        size_t size;
+        pb_size_t size;
         
         COMMENT("Test pb_get_encoded_size.")
         TEST(pb_get_encoded_size(&size, IntegerContainer_fields, &msg) &&
              size == 9);
     }
     
+#if !PB_NO_STRUCT_FIELD_CALLBACK
     {
         uint8_t buffer[10];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         CallbackContainer msg;
         CallbackContainerContainer msg2;
         uint32_t state = 1;
@@ -391,23 +418,36 @@ int main()
         state = 1;
         TEST(!pb_encode(&s, CallbackContainerContainer_fields, &msg2))
     }
+#endif
     
     {
         uint8_t buffer[StringMessage_size];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         StringMessage msg = {"0123456789"};
         
-        s = pb_ostream_from_buffer(buffer, sizeof(buffer));
+        pb_init_encode_ctx_for_buffer(&s, buffer, sizeof(buffer));
         
         COMMENT("Test that StringMessage_size is correct")
 
         TEST(pb_encode(&s, StringMessage_fields, &msg));
         TEST(s.bytes_written == StringMessage_size);
     }
+
+    {
+        uint8_t buffer[StringMessage_size];
+        pb_encode_ctx_t s;
+        StringMessage msg = {"0123456789"};
+
+        pb_init_encode_ctx_for_buffer(&s, buffer, sizeof(buffer));
+
+        COMMENT("Testing wrong message type detection")
+        TEST(!pb_encode(&s, IntegerContainer_fields, &msg));
+        TEST(COMPARE_ERRMSG(&s, "struct_size mismatch"));
+    }
     
     {
         uint8_t buffer[128];
-        pb_ostream_t s;
+        pb_encode_ctx_t s;
         StringPointerContainer msg = StringPointerContainer_init_zero;
         char *strs[1] = {NULL};
         char zstr[] = "Z";

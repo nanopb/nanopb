@@ -6,16 +6,16 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <pb_decode.h>
+#include <nanopb/pb_decode.h>
 #include "alltypes.pb.h"
 #include "test_helpers.h"
 
 #define TEST(x) if (!(x)) { \
-    printf("Test %s failed (in field %d).\n", #x, field->tag); \
+    printf("Test %s failed (in field %d).\n", #x, (int)field->tag); \
     return false; \
     }
 
-static bool read_varint(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_varint(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     uint64_t value;
     if (!pb_decode_varint(stream, &value))
@@ -25,7 +25,7 @@ static bool read_varint(pb_istream_t *stream, const pb_field_t *field, void **ar
     return true;
 }
 
-static bool read_svarint(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_svarint(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     int64_t value;
     if (!pb_decode_svarint(stream, &value))
@@ -35,7 +35,7 @@ static bool read_svarint(pb_istream_t *stream, const pb_field_t *field, void **a
     return true;
 }
 
-static bool read_fixed32(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_fixed32(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     uint32_t value;
     if (!pb_decode_fixed32(stream, &value))
@@ -45,7 +45,7 @@ static bool read_fixed32(pb_istream_t *stream, const pb_field_t *field, void **a
     return true;
 }
 
-static bool read_fixed64(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_fixed64(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     uint64_t value;
     if (!pb_decode_fixed64(stream, &value))
@@ -55,9 +55,9 @@ static bool read_fixed64(pb_istream_t *stream, const pb_field_t *field, void **a
     return true;
 }
 
-static bool read_double(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_double(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
-#ifdef PB_CONVERT_DOUBLE_FLOAT
+#if PB_CONVERT_DOUBLE_FLOAT
     if (sizeof(double) == sizeof(float))
     {
         float value;
@@ -77,7 +77,7 @@ static bool read_double(pb_istream_t *stream, const pb_field_t *field, void **ar
     return true;
 }
 
-static bool read_string(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_string(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     uint8_t buf[16] = {0};
     size_t len = stream->bytes_left;
@@ -89,7 +89,7 @@ static bool read_string(pb_istream_t *stream, const pb_field_t *field, void **ar
     return true;
 }
 
-static bool read_submsg(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_submsg(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     SubMessage submsg = {""};
     SubMessage *ref = *arg;
@@ -103,13 +103,13 @@ static bool read_submsg(pb_istream_t *stream, const pb_field_t *field, void **ar
     return true;
 }
 
-static bool read_emptymsg(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_emptymsg(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     EmptyMessage emptymsg = {0};
     return pb_decode(stream, EmptyMessage_fields, &emptymsg);
 }
 
-static bool read_repeated_varint(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_repeated_varint(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     int32_t** expected = (int32_t**)arg;
     uint64_t value;
@@ -120,7 +120,7 @@ static bool read_repeated_varint(pb_istream_t *stream, const pb_field_t *field, 
     return true;
 }
 
-static bool read_repeated_svarint(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_repeated_svarint(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     int32_t** expected = (int32_t**)arg;
     int64_t value;
@@ -131,7 +131,7 @@ static bool read_repeated_svarint(pb_istream_t *stream, const pb_field_t *field,
     return true;
 }
 
-static bool read_repeated_fixed32(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_repeated_fixed32(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     uint32_t** expected = (uint32_t**)arg;
     uint32_t value;
@@ -142,7 +142,7 @@ static bool read_repeated_fixed32(pb_istream_t *stream, const pb_field_t *field,
     return true;
 }
 
-static bool read_repeated_fixed64(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_repeated_fixed64(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     uint64_t** expected = (uint64_t**)arg;
     uint64_t value;
@@ -153,9 +153,9 @@ static bool read_repeated_fixed64(pb_istream_t *stream, const pb_field_t *field,
     return true;
 }
 
-static bool read_repeated_double(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_repeated_double(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
-#ifdef PB_CONVERT_DOUBLE_FLOAT
+#if PB_CONVERT_DOUBLE_FLOAT
     if (sizeof(double) == sizeof(float))
     {
         float** expectedf = (float**)arg;
@@ -177,7 +177,7 @@ static bool read_repeated_double(pb_istream_t *stream, const pb_field_t *field, 
     return true;
 }
 
-static bool read_repeated_string(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_repeated_string(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     uint8_t*** expected = (uint8_t***)arg;
     uint8_t buf[16] = {0};
@@ -190,7 +190,7 @@ static bool read_repeated_string(pb_istream_t *stream, const pb_field_t *field, 
     return true;
 }
 
-static bool read_repeated_submsg(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_repeated_submsg(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     SubMessage** expected = (SubMessage**)arg;
     SubMessage submsg = {""};
@@ -205,7 +205,7 @@ static bool read_repeated_submsg(pb_istream_t *stream, const pb_field_t *field, 
     return true;
 }
 
-static bool read_limits(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool read_limits(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     Limits decoded = {0};
     if (!pb_decode(stream, Limits_fields, &decoded))
@@ -227,7 +227,7 @@ static bool read_limits(pb_istream_t *stream, const pb_field_t *field, void **ar
 
 /* This function is called once from main(), it handles
    the decoding and checks the fields. */
-bool check_alltypes(pb_istream_t *stream, int mode)
+bool check_alltypes(pb_decode_ctx_t *stream, int mode)
 {
     /* Values for use from callbacks through pointers. */
     bool status;
@@ -387,9 +387,9 @@ bool check_alltypes(pb_istream_t *stream, int mode)
     
     status = pb_decode(stream, AllTypes_fields, &alltypes);
     
-#ifdef PB_ENABLE_MALLOC
+#if !PB_NO_MALLOC
     /* Just to check for any interference between pb_release() and callback fields */
-    pb_release(AllTypes_fields, &alltypes);
+    pb_release(stream, AllTypes_fields, &alltypes);
 #endif
 
     return status;
@@ -399,7 +399,7 @@ int main(int argc, char **argv)
 {
     uint8_t buffer[1024];
     size_t count;
-    pb_istream_t stream;
+    pb_decode_ctx_t stream;
 
     /* Whether to expect the optional values or the default values. */
     int mode = (argc > 1) ? atoi(argv[1]) : 0;
@@ -409,7 +409,7 @@ int main(int argc, char **argv)
     count = fread(buffer, 1, sizeof(buffer), stdin);
     
     /* Construct a pb_istream_t for reading from the buffer */
-    stream = pb_istream_from_buffer(buffer, count);
+    pb_init_decode_ctx_for_buffer(&stream, buffer, count);
     
     /* Decode and print out the stuff */
     if (!check_alltypes(&stream, mode))

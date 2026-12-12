@@ -24,6 +24,7 @@ typedef signed int int32_t;
 typedef unsigned int uint32_t;
 typedef signed long long int64_t;
 typedef unsigned long long uint64_t;
+typedef uint64_t uintptr_t;
 
 /* These are ok for most platforms, unless uint8_t is actually not available,
  * in which case you should give the smallest available type. */
@@ -32,6 +33,7 @@ typedef uint8_t uint_least8_t;
 typedef uint8_t uint_fast8_t;
 typedef int16_t int_least16_t;
 typedef uint16_t uint_least16_t;
+
 #endif
 
 /* stddef.h subset */
@@ -62,10 +64,11 @@ typedef int bool;
 #endif
 
 /* stdlib.h subset */
-#ifdef PB_ENABLE_MALLOC
+#if !PB_NO_MALLOC
 #ifdef HAVE_STDLIB_H
 #include <stdlib.h>
 #else
+// Function implementations need to be provided by user code
 void *realloc(void *ptr, size_t size);
 void free(void *ptr);
 #endif
@@ -106,6 +109,32 @@ static void * memset( void * s, int c, size_t n )
         *p++ = (unsigned char) c;
     }
     return s;
+}
+
+static void * memmove( void * s1, const void * s2, size_t n )
+{
+    char * dest = ( char * ) s1;
+    const char * src = ( const char * ) s2;
+
+    if ( dest <= src )
+    {
+        while ( n-- )
+        {
+            *dest++ = *src++;
+        }
+    }
+    else
+    {
+        src += n;
+        dest += n;
+
+        while ( n-- )
+        {
+            *--dest = *--src;
+        }
+    }
+
+    return s1;
 }
 #endif
 

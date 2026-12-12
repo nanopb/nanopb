@@ -6,10 +6,12 @@
  *       nor safe against buffer overflows. It is just for this test.
  */
 
-#include <pb_encode.h>
+#include <nanopb/pb_encode.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
+#include <ctype.h>
+#include "test_helpers.h"
 #include "cyclic_callback.pb.h"
 
 static char *find_end_of_item(char *p)
@@ -25,12 +27,12 @@ static char *find_end_of_item(char *p)
         return p; /* End of parent dict */
     
     p++;
-    while (*p == ' ') p++;
+    while (isspace((unsigned char)*p)) p++;
     return p;
 }
 
 /* Parse a tree in format [[1 2] 3] and encode it directly to protobuf */
-static bool encode_tree(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool encode_tree(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     TreeNode tree = TreeNode_init_zero;
     char *p = (char*)*arg;
@@ -58,7 +60,7 @@ static bool encode_tree(pb_ostream_t *stream, const pb_field_t *field, void * co
 }
 
 /* Parse a dictionary in format {'name': value} and encode it directly to protobuf */
-static bool encode_dictionary(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool encode_dictionary(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     int textlen;
     char *p = (char*)*arg;
@@ -67,6 +69,8 @@ static bool encode_dictionary(pb_ostream_t *stream, const pb_field_t *field, voi
     {
         KeyValuePair pair = KeyValuePair_init_zero;
         
+        while (isspace((unsigned char)*p)) p++;
+
         if (*p != '\'')
             PB_RETURN_ERROR(stream, "invalid key, missing quote");
         
@@ -122,18 +126,25 @@ static bool encode_dictionary(pb_ostream_t *stream, const pb_field_t *field, voi
 
 int main(int argc, char *argv[])
 {
-    uint8_t buffer[256];
-    pb_ostream_t stream = pb_ostream_from_buffer(buffer, sizeof(buffer));
+    uint8_t buffer[1024];
+    pb_encode_ctx_t stream;
+    pb_init_encode_ctx_for_buffer(&stream, buffer, sizeof(buffer));
     Dictionary dict = Dictionary_init_zero;
+    dict.dictItem.funcs.encode = encode_dictionary;
     
+    char str[1024];
     if (argc <= 1)
     {
-        fprintf(stderr, "Usage: %s \"{'foobar': 1234, ...}\"\n", argv[0]);
-        return 1;
+        // Input from stdin
+        size_t len = fread(str, 1, sizeof(str) - 1, stdin);
+        str[len - 1] = '\0';
+        dict.dictItem.arg = str;
     }
-    
-    dict.dictItem.funcs.encode = encode_dictionary;
-    dict.dictItem.arg = argv[1];
+    else
+    {
+        // Input from command line
+        dict.dictItem.arg = argv[1];
+    }
 
     if (!pb_encode(&stream, Dictionary_fields, &dict))
     {
@@ -141,6 +152,7 @@ int main(int argc, char *argv[])
         return 1;
     }
     
+    SET_BINARY_MODE(stdout);
     fwrite(buffer, 1, stream.bytes_written, stdout);
     return 0;
 }

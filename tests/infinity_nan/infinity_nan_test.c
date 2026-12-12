@@ -1,7 +1,7 @@
 /* Tests for floating point default values +-infinity and nan. */
 #undef __STRICT_ANSI__
 #include <math.h>
-#include <pb_decode.h>
+#include <nanopb/pb_decode.h>
 #include "floats.pb.h"
 #include "unittests.h"
 
@@ -50,13 +50,16 @@ int main()
         TEST(check_floats(&floats));
     }
 
+#if !PB_NO_DEFAULT_VALUES
     {
         Floats floats = {0};
-        pb_istream_t stream = pb_istream_from_buffer(NULL, 0);
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, NULL, 0);
         COMMENT("Check decoded");
         TEST(pb_decode(&stream, Floats_fields, &floats));
         TEST(check_floats(&floats));
     }
+#endif
 
     return status;
 }

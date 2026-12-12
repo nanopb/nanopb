@@ -1,0 +1,15 @@
+# Generate all fields as pointers.
+* type:FT_POINTER
+*.static_msg type:FT_STATIC
+SubMessage.substuff1 type:FT_STATIC max_size:8
+*.*fbytes fixed_length:true max_size:4
+*.*farray fixed_count:true max_count:5
+*.*farray2 fixed_count:true max_count:3
+IntSizes.*int8 int_size:IS_8
+IntSizes.*int16 int_size:IS_16
+
+# To make the test work with PB_NO_LARGEMSG
+Limits.largetag         type:FT_IGNORE
+DescriptorSize8.second  type:FT_IGNORE
+DescriptorSize8         descriptorsize:DS_SMALL
+

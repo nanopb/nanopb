@@ -1,19 +1,21 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <pb_decode.h>
+#include <nanopb/pb_decode.h>
 #include "alltypes.pb.h"
 #include "test_helpers.h"
 #include "unittests.h"
 
 /* This function is called once from main(), it handles
    the decoding and checks the fields. */
-bool check_alltypes(pb_istream_t *stream, int mode)
+bool check_alltypes(pb_decode_ctx_t *stream, int mode)
 {
     int status = 0;
     AllTypes alltypes;
     
-    /* Fill with garbage to better detect initialization errors */
+    /* Fill with garbage to better detect initialization errors
+     * in the test case. Normally you wouldn't do this.
+     */
     memset(&alltypes, 0xAA, sizeof(alltypes));
     alltypes.extensions = 0;
     
@@ -37,8 +39,8 @@ bool check_alltypes(pb_istream_t *stream, int mode)
     TEST(alltypes.req_double    && *alltypes.req_double        == 1013.0f);
     
     TEST(alltypes.req_string    && strcmp(alltypes.req_string, "1014") == 0);
-    TEST(alltypes.req_bytes     && alltypes.req_bytes->size == 4);
-    TEST(alltypes.req_bytes     && memcmp(&alltypes.req_bytes->bytes, "1015", 4) == 0);
+    TEST(alltypes.req_bytes.size == 4);
+    TEST(alltypes.req_bytes.bytes && memcmp(alltypes.req_bytes.bytes, "1015", 4) == 0);
     TEST(alltypes.req_submsg    && strcmp(alltypes.req_submsg->substuff1, "1016") == 0);
     TEST(alltypes.req_submsg    && alltypes.req_submsg->substuff2
                                 && *alltypes.req_submsg->substuff2 == 1016);
@@ -62,8 +64,8 @@ bool check_alltypes(pb_istream_t *stream, int mode)
     TEST(alltypes.rep_double_count == 5 && alltypes.rep_double[4] == 2013.0 && alltypes.rep_double[0] == 0.0);
     
     TEST(alltypes.rep_string_count == 5 && strcmp(alltypes.rep_string[4], "2014") == 0 && alltypes.rep_string[0][0] == '\0');
-    TEST(alltypes.rep_bytes_count == 5 && alltypes.rep_bytes[4]->size == 4 && alltypes.rep_bytes[0]->size == 0);
-    TEST(memcmp(&alltypes.rep_bytes[4]->bytes, "2015", 4) == 0);
+    TEST(alltypes.rep_bytes_count == 5 && alltypes.rep_bytes[4].size == 4 && alltypes.rep_bytes[0].size == 0);
+    TEST(alltypes.rep_bytes[4].bytes && memcmp(alltypes.rep_bytes[4].bytes, "2015", 4) == 0);
 
     TEST(alltypes.rep_submsg_count == 5);
     TEST(strcmp(alltypes.rep_submsg[4].substuff1, "2016") == 0 && alltypes.rep_submsg[0].substuff1[0] == '\0');
@@ -97,7 +99,7 @@ bool check_alltypes(pb_istream_t *stream, int mode)
         TEST(alltypes.opt_double        == NULL);
         
         TEST(alltypes.opt_string        == NULL);
-        TEST(alltypes.opt_bytes         == NULL);
+        TEST(alltypes.opt_bytes.size == 0 && alltypes.opt_bytes.bytes == NULL);
         TEST(alltypes.opt_submsg        == NULL);
         TEST(alltypes.opt_enum          == NULL);
         TEST(alltypes.opt_fbytes        == NULL);
@@ -125,8 +127,8 @@ bool check_alltypes(pb_istream_t *stream, int mode)
         TEST(alltypes.opt_double && *alltypes.opt_double    == 3053.0);
         
         TEST(alltypes.opt_string && strcmp(alltypes.opt_string, "3054") == 0);
-        TEST(alltypes.opt_bytes && alltypes.opt_bytes->size == 4);
-        TEST(alltypes.opt_bytes && memcmp(&alltypes.opt_bytes->bytes, "3055", 4) == 0);
+        TEST(alltypes.opt_bytes.size == 4);
+        TEST(alltypes.opt_bytes.bytes && memcmp(alltypes.opt_bytes.bytes, "3055", 4) == 0);
         TEST(alltypes.opt_submsg && strcmp(alltypes.opt_submsg->substuff1, "3056") == 0);
         TEST(alltypes.opt_submsg && *alltypes.opt_submsg->substuff2 == 3056);
         TEST(alltypes.opt_enum && *alltypes.opt_enum == MyEnum_Truth);
@@ -150,11 +152,17 @@ bool check_alltypes(pb_istream_t *stream, int mode)
     TEST(alltypes.req_limits->uint64_max && *alltypes.req_limits->uint64_max == UINT64_MAX);
     TEST(alltypes.req_limits->enum_min && *alltypes.req_limits->enum_min     == HugeEnum_Negative);
     TEST(alltypes.req_limits->enum_max && *alltypes.req_limits->enum_max     == HugeEnum_Positive);
+
+#if !PB_NO_LARGEMSG
     TEST(alltypes.req_limits->largetag && *alltypes.req_limits->largetag   == 1001);
+#endif
 
     TEST(alltypes.req_ds8);
     TEST(alltypes.req_ds8->first && *alltypes.req_ds8->first == 9991);
-    TEST(alltypes.req_ds8->first && *alltypes.req_ds8->second == 9992);
+
+#if !PB_NO_LARGEMSG
+    TEST(alltypes.req_ds8->second && *alltypes.req_ds8->second == 9992);
+#endif
     
     TEST(alltypes.req_intsizes);
     TEST(*alltypes.req_intsizes->req_int8 == -128);
@@ -166,31 +174,30 @@ bool check_alltypes(pb_istream_t *stream, int mode)
 
     TEST(alltypes.end && *alltypes.end == 1099);
 
-    pb_release(AllTypes_fields, &alltypes);
+    pb_release(stream, AllTypes_fields, &alltypes);
 
     return status == 0;
 }
 
 int main(int argc, char **argv)
 {
-    uint8_t buffer[1024];
-    size_t count;
-    pb_istream_t stream;
-    
     /* Whether to expect the optional values or the default values. */
     int mode = (argc > 1) ? atoi(argv[1]) : 0;
     
-    /* Read the data into buffer */
+    /* Read directly from stdin */
     SET_BINARY_MODE(stdin);
-    count = fread(buffer, 1, sizeof(buffer), stdin);
-    
-    /* Construct a pb_istream_t for reading from the buffer */
-    stream = pb_istream_from_buffer(buffer, count);
-    
+    pb_decode_ctx_t ctx;
+    pb_byte_t tmpbuf[32];
+    init_decode_ctx_for_stdio(&ctx, stdin, 2048, tmpbuf, sizeof(tmpbuf));
+
+#if PB_NO_DEFAULT_ALLOCATOR
+    ctx.allocator = malloc_wrappers_allocator;
+#endif
+
     /* Decode and verify the message */
-    if (!check_alltypes(&stream, mode))
+    if (!check_alltypes(&ctx, mode))
     {
-        fprintf(stderr, "Test failed: %s\n", PB_GET_ERROR(&stream));
+        fprintf(stderr, "Test failed: %s\n", PB_GET_ERROR(&ctx));
         return 1;
     }
     else

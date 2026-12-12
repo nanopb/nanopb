@@ -6,7 +6,7 @@
 
 #include <stdio.h>
 #include <string.h>
-#include <pb_decode.h>
+#include <nanopb/pb_decode.h>
 #include "test_helpers.h"
 
 #define HISTORY_LEN 32
@@ -14,9 +14,9 @@ static pb_byte_t g_history[HISTORY_LEN];
 static int g_position;
 
 /* This binds the pb_istream_t to stdin and logs the most recent bytes read. */
-bool callback(pb_istream_t *stream, uint8_t *buf, size_t count)
+pb_size_t callback(pb_decode_ctx_t *stream, uint8_t *buf, pb_size_t count)
 {
-    FILE *file = (FILE*)stream->state;
+    FILE *file = (FILE*)stream->stream_callback_state;
     size_t len = fread(buf, 1, count, file);
     
     if (len < HISTORY_LEN)
@@ -31,15 +31,13 @@ bool callback(pb_istream_t *stream, uint8_t *buf, size_t count)
     
     g_position += len;
     
-    if (len == count)
+    if (len != count && !feof(file))
     {
-        return true;
+        PB_SET_ERROR(stream, "fread failed");
+        return PB_READ_ERROR;
     }
-    else
-    {
-        stream->bytes_left = 0;
-        return false;
-    }
+
+    return (pb_size_t)len;
 }
 
 void print_history(int position)
@@ -59,13 +57,13 @@ void print_history(int position)
     printf("\n");
 }
 
-bool raw_decode(pb_istream_t *stream, const char *indent)
+bool raw_decode(pb_decode_ctx_t *stream, const char *indent)
 {
     const char *wiretypes[8] = {"VARINT", "64BIT", "STRING", "SGRP", "EGRP", "32BIT", "????", "????"};
 
     while (stream->bytes_left)
     {
-        uint32_t tag;
+        pb_tag_t tag;
         pb_wire_type_t wire_type;
         bool eof;
         int position = g_position;
@@ -137,9 +135,9 @@ bool raw_decode(pb_istream_t *stream, const char *indent)
         }
         else if (wire_type == PB_WT_STRING)
         {
-            pb_istream_t substream;
+            pb_size_t old_length;
             position = g_position;
-            if (!pb_make_string_substream(stream, &substream))
+            if (!pb_decode_open_substream(stream, &old_length))
             {
                 printf("ERROR: Failed to parse string length: %s\n", PB_GET_ERROR(stream));
                 print_history(position);
@@ -148,25 +146,29 @@ bool raw_decode(pb_istream_t *stream, const char *indent)
             else
             {
             
-                if (substream.bytes_left == 0)
+                if (stream->bytes_left == 0)
                 {
                     printf(", empty string\n");
                 }
                 else
                 {
-                    char prefix[8];
+                    char prefix[10];
                     snprintf(prefix, sizeof(prefix), "f%d> ", (int)tag);
                     
                     printf(", string len %d bytes, attempting recursive decode\n",
-                       (int)substream.bytes_left);
+                       (int)stream->bytes_left);
                 
-                    if (!raw_decode(&substream, prefix))
+                    if (!raw_decode(stream, prefix))
                     {
                         printf("%sfield %d: recursive decode failed, continuing with upper level\n\n",
                                indent, (int)tag);
                     }
                     
-                    pb_close_string_substream(stream, &substream);
+                    pb_decode_close_substream(stream, old_length);
+
+#if !PB_NO_ERRMSG
+                    stream->errmsg = NULL;
+#endif
                 }
             }
         }
@@ -181,8 +183,8 @@ bool raw_decode(pb_istream_t *stream, const char *indent)
 
 int main()
 {
-    pb_istream_t stream = {&callback, NULL, SIZE_MAX};
-    stream.state = stdin;
+    pb_decode_ctx_t stream;
+    pb_init_decode_ctx_for_callback(&stream, &callback, stdin, PB_SIZE_MAX, NULL, 0);
     SET_BINARY_MODE(stdin);
 
     if (!raw_decode(&stream, ""))

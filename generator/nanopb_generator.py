@@ -5,6 +5,7 @@ from __future__ import unicode_literals
 
 '''Generate header file for nanopb from a ProtoBuf FileDescriptorSet.'''
 nanopb_version = "nanopb-1.0.0-dev"
+PB_PROTO_HEADER_VERSION = 94
 
 import sys
 import re
@@ -144,13 +145,13 @@ reserved_keywords = [
 
 class NamingStyle:
     def enum_name(self, name):
-        return "_%s" % (name)
+        return "%s" % (name)
 
     def struct_name(self, name):
-        return "_%s" % (name)
+        return "%s" % (name)
 
     def union_name(self, name):
-        return "_%s" % (name)
+        return "%s" % (name)
 
     def type_name(self, name):
         return "%s" % (name)
@@ -487,33 +488,32 @@ class Enum(ProtoElement):
         return result
 
     def auxiliary_defines(self):
-        # sort the enum by value
         sorted_values = sorted(self.values, key = lambda x: (x[1], x[0]))
 
         unmangledName = self.protofile.manglenames.unmangle(self.names)
-        identifier = Globals.naming_style.define_name('_%s_MIN' % self.names)
+        identifier = Globals.naming_style.define_name('ENUM_%s_MIN' % self.names)
         result = '#define %s %s\n' % (
             identifier,
             Globals.naming_style.enum_entry(sorted_values[0][0]))
         if unmangledName:
-            unmangledIdentifier = Globals.naming_style.define_name('_%s_MIN' % unmangledName)
+            unmangledIdentifier = Globals.naming_style.define_name('ENUM_%s_MIN' % unmangledName)
             self.protofile.manglenames.reverse_name_mapping[identifier] = unmangledIdentifier
 
-        identifier = Globals.naming_style.define_name('_%s_MAX' % self.names)
+        identifier = Globals.naming_style.define_name('ENUM_%s_MAX' % self.names)
         result += '#define %s %s\n' % (
             identifier,
             Globals.naming_style.enum_entry(sorted_values[-1][0]))
         if unmangledName:
-            unmangledIdentifier = Globals.naming_style.define_name('_%s_MAX' % unmangledName)
+            unmangledIdentifier = Globals.naming_style.define_name('ENUM_%s_MAX' % unmangledName)
             self.protofile.manglenames.reverse_name_mapping[identifier] = unmangledIdentifier
 
-        identifier = Globals.naming_style.define_name('_%s_ARRAYSIZE' % self.names)
+        identifier = Globals.naming_style.define_name('ENUM_%s_ARRAYSIZE' % self.names)
         result += '#define %s ((%s)(%s+1))\n' % (
             identifier,
             Globals.naming_style.type_name(self.names),
             Globals.naming_style.enum_entry(sorted_values[-1][0]))
         if unmangledName:
-            unmangledIdentifier = Globals.naming_style.define_name('_%s_ARRAYSIZE' % unmangledName)
+            unmangledIdentifier = Globals.naming_style.define_name('ENUM_%s_ARRAYSIZE' % unmangledName)
             self.protofile.manglenames.reverse_name_mapping[identifier] = unmangledIdentifier
 
         if not self.options.long_names:
@@ -630,8 +630,11 @@ class Field(ProtoElement):
         self.callback_datatype = field_options.callback_datatype
         self.math_include_required = False
         self.sort_by_tag = field_options.sort_by_tag
+        self.sort_has_beginning = field_options.sort_has_beginning
         self.submsg_callback_requested = False
         self.can_be_static = True
+        self.default_max_size = field_options.default_max_size
+        self.default_max_count = field_options.default_max_count
 
         if field_options.type == nanopb_pb2.FT_INLINE:
             # Before nanopb-0.3.8, fixed length bytes arrays were specified
@@ -641,7 +644,7 @@ class Field(ProtoElement):
             field_options.fixed_length = True
 
         # Parse field options
-        if field_options.HasField("max_size"):
+        if field_options.HasField("max_size") and field_options.max_size > 0:
             self.max_size = field_options.max_size
 
         if field_options.HasField("initializer"):
@@ -651,11 +654,11 @@ class Field(ProtoElement):
 
         self.default_has = field_options.default_has
 
-        if desc.type == FieldD.TYPE_STRING and field_options.HasField("max_length"):
+        if desc.type == FieldD.TYPE_STRING and field_options.HasField("max_length") and field_options.max_length > 0:
             # max_length overrides max_size for strings
             self.max_size = field_options.max_length + 1
 
-        if field_options.HasField("max_count"):
+        if field_options.HasField("max_count") and field_options.max_count > 0:
             self.max_count = field_options.max_count
 
         if desc.HasField('default_value'):
@@ -712,6 +715,14 @@ class Field(ProtoElement):
         if desc.type == FieldD.TYPE_BYTES and self.max_size is None:
             self.can_be_static = False
 
+        # Previously fallback_type was FT_CALLBACK, but in 1.0 it was
+        # changed to FT_STATIC with compile-time defines. To simplify
+        # code compatibility, assume FT_CALLBACK when any callback option
+        # is given.
+        has_callback_opt = (field_options.HasField('callback_datatype') or field_options.HasField('callback_function'))
+        if not field_options.HasField('fallback_type') and has_callback_opt:
+            field_options.fallback_type = nanopb_pb2.FT_CALLBACK
+
         # Decide how the field data will be allocated
         if field_options.type == nanopb_pb2.FT_DEFAULT:
             if self.can_be_static:
@@ -720,8 +731,16 @@ class Field(ProtoElement):
                 field_options.type = field_options.fallback_type
 
         if field_options.type == nanopb_pb2.FT_STATIC and not self.can_be_static:
-            raise Exception("Field '%s' is defined as static, but max_size or "
-                            "max_count is not given." % self.name)
+            # Use compile-time defines for the sizes
+            # This is mainly for situations where the user cannot or doesn't know
+            # how to set field options for the generator. Creating a define is more
+            # friendly than converting the field to a callback.
+            if self.max_size is None and desc.type in [FieldD.TYPE_STRING, FieldD.TYPE_BYTES]:
+                self.max_size = Globals.naming_style.define_name('%s_%s_max_size' % (struct_name, self.name))
+
+            if self.max_count is None and self.rules == 'REPEATED':
+                self.max_count = Globals.naming_style.define_name('%s_%s_max_count'  % (struct_name, self.name))
+                self.array_decl = '[%s]' % self.max_count
 
         if field_options.fixed_count and self.max_count is None:
             raise Exception("Field '%s' is defined as fixed count, "
@@ -758,10 +777,10 @@ class Field(ProtoElement):
             self.ctype = 'char'
             if self.allocation == 'STATIC':
                 self.ctype = 'char'
-                self.array_decl += '[%d]' % self.max_size
+                self.array_decl += '[%s]' % self.max_size
                 # -1 because of null terminator. Both pb_encode and pb_decode
                 # check the presence of it.
-            if self.can_be_static:
+            if isinstance(self.max_size, int):
                 self.enc_size = varint_max_size(self.max_size) + self.max_size - 1
         elif desc.type == FieldD.TYPE_BYTES:
             if field_options.fixed_length:
@@ -772,13 +791,15 @@ class Field(ProtoElement):
                                     "but max_size is not given." % self.name)
 
                 self.ctype = 'pb_byte_t'
-                self.array_decl += '[%d]' % self.max_size
+                self.array_decl += '[%s]' % self.max_size
+            elif self.allocation == 'STATIC':
+                self.pbtype = 'BYTES'
+                self.ctype = Globals.naming_style.bytes_type(self.struct_name, self.name)
             else:
                 self.pbtype = 'BYTES'
-                self.ctype = 'pb_bytes_array_t'
-                if self.allocation == 'STATIC':
-                    self.ctype = Globals.naming_style.bytes_type(self.struct_name, self.name)
-            if self.can_be_static:
+                self.ctype = 'pb_bytes_t'
+
+            if isinstance(self.max_size, int):
                 self.enc_size = varint_max_size(self.max_size) + self.max_size
         elif desc.type == FieldD.TYPE_MESSAGE:
             self.pbtype = 'MESSAGE'
@@ -824,15 +845,18 @@ class Field(ProtoElement):
                     result += '    pb_callback_t cb_' + var_name + ';\n'
                 result += '    pb_size_t ' + var_name + '_count;\n'
 
-            if self.rules == 'FIXARRAY' and self.pbtype in ['STRING', 'BYTES']:
+            if self.rules == 'REPEATED' and self.pbtype == 'STRING':
+                # String arrays need to be defined as pointers to pointers
+                result += '    %s **%s;' % (type_name, var_name)
+            elif self.rules == 'FIXARRAY' and self.pbtype == 'STRING':
                 # Pointer to fixed size array of pointers
                 result += '    %s* (*%s)%s;' % (type_name, var_name, self.array_decl)
             elif self.pbtype == 'FIXED_LENGTH_BYTES' or self.rules == 'FIXARRAY':
                 # Pointer to fixed size array of items
                 result += '    %s (*%s)%s;' % (type_name, var_name, self.array_decl)
-            elif self.rules == 'REPEATED' and self.pbtype in ['STRING', 'BYTES']:
-                # String/bytes arrays need to be defined as pointers to pointers
-                result += '    %s **%s;' % (type_name, var_name)
+            elif self.rules != 'REPEATED' and self.pbtype == 'BYTES':
+                # For non-repeated bytes pointers, the pointer is inside pb_bytes_t structure
+                result += '    %s %s;' % (type_name, var_name)
             elif self.pbtype in ['MESSAGE', 'MSG_W_CB']:
                 # Use struct definition, so recursive submessages are possible
                 result += '    struct %s *%s;' % (Globals.naming_style.struct_name(self.ctype), var_name)
@@ -846,7 +870,8 @@ class Field(ProtoElement):
                 result += '    pb_callback_t cb_' + var_name + ';\n'
 
             if self.rules == 'OPTIONAL':
-                result += '    bool has_' + var_name + ';\n'
+                if not self.sort_has_beginning:
+                    result += '    bool has_' + var_name + ';\n'
             elif self.rules == 'REPEATED':
                 result += '    pb_size_t ' + var_name + '_count;\n'
 
@@ -858,10 +883,21 @@ class Field(ProtoElement):
 
         return result
 
+    def has_beginning(self):
+        '''Return has_ field definition if it should go at beginning of the struct.'''
+        if self.sort_has_beginning and self.rules == 'OPTIONAL' and self.allocation == 'STATIC':
+            return '    bool has_' + Globals.naming_style.var_name(self.name) + ';\n'
+        else:
+            return ''
+
     def types(self):
         '''Return definitions for any special types this field might need.'''
         if self.pbtype == 'BYTES' and self.allocation == 'STATIC':
-            result = 'typedef PB_BYTES_ARRAY_T(%d) %s;\n' % (self.max_size, self.ctype)
+            result  = 'typedef struct %s {\n' % self.ctype
+            result += '    pb_size_t size;\n'
+            result += '    pb_byte_t bytes[%s];\n' % self.max_size
+            result += '} %s;\n' % self.ctype
+            result += '\n'
         else:
             result = ''
         return result
@@ -875,11 +911,55 @@ class Field(ProtoElement):
         else:
             return []
 
-    def get_initializer(self, null_init, inner_init_only = False):
+    def has_default_value(self, dependencies):
+        '''Returns True if this field has a default value that should be set by pb_decode().'''
+
+        if self.allocation != 'STATIC':
+            # Non-static fields have nowhere to apply the default to
+            return False
+
+        if self.rules == 'REPEATED':
+            # Arrays are initialized to zero length
+            return False
+
+        if self.pbtype in ['MESSAGE', 'MSG_W_CB']:
+            # Submessage defaults are in their own descriptor
+            return False
+
+        if self.default is not None:
+            # Ok, default value is defined
+            return True
+
+        if self.pbtype in ['ENUM', 'UENUM']:
+            # Enum default value is not necessarily 0
+            enumtype = dependencies.get(str(self.ctype))
+            if not enumtype:
+                return True # Safe default
+
+            if enumtype.values and enumtype.values[0][1] == 0:
+                return False # First value is 0
+
+            # Enum must be initialized to non-zero value
+            return True
+
+        # No default value for field
+        return False
+
+    def get_initializer(self, null_init, inner_init_only = False, beginning_init = False):
         '''Return literal expression for this field's default value.
         null_init: If True, initialize to a 0 value instead of default from .proto
         inner_init_only: If True, exclude initialization for any count/has fields
+        beginning_init: If True, return any has_ fields that have been moved to the beginning of struct
         '''
+
+        if beginning_init:
+            if self.sort_has_beginning and self.rules == 'OPTIONAL' and self.allocation == 'STATIC':
+                if null_init or not self.default_has:
+                    return 'false'
+                else:
+                    return 'true'
+            else:
+                return None
 
         inner_init = None
         if self.initializer is not None:
@@ -897,7 +977,7 @@ class Field(ProtoElement):
             elif self.pbtype == 'FIXED_LENGTH_BYTES':
                 inner_init = '{0}'
             elif self.pbtype in ('ENUM', 'UENUM'):
-                inner_init = '_%s_MIN' % Globals.naming_style.define_name(self.ctype)
+                inner_init = 'ENUM_%s_MIN' % Globals.naming_style.define_name(self.ctype)
             else:
                 inner_init = '0'
         else:
@@ -946,11 +1026,19 @@ class Field(ProtoElement):
         outer_init = None
         if self.allocation == 'STATIC':
             if self.rules == 'REPEATED':
-                outer_init = '0, {' + ', '.join([inner_init] * self.max_count) + '}'
+                if isinstance(self.max_count, int):
+                    outer_init = '0, {' + ', '.join([inner_init] * self.max_count) + '}'
+                else:
+                    outer_init = '0, {' + inner_init + '}' # Best we can do
             elif self.rules == 'FIXARRAY':
-                outer_init = '{' + ', '.join([inner_init] * self.max_count) + '}'
+                if isinstance(self.max_count, int):
+                    outer_init = '{' + ', '.join([inner_init] * self.max_count) + '}'
+                else:
+                    outer_init = '0, {' + inner_init + '}'
             elif self.rules == 'OPTIONAL':
-                if null_init or not self.default_has:
+                if self.sort_has_beginning:
+                    outer_init = inner_init
+                elif null_init or not self.default_has:
                     outer_init = 'false, ' + inner_init
                 else:
                     outer_init = 'true, ' + inner_init
@@ -959,6 +1047,10 @@ class Field(ProtoElement):
         elif self.allocation == 'POINTER':
             if self.rules == 'REPEATED':
                 outer_init = '0, NULL'
+            elif self.rules == 'FIXARRAY':
+                outer_init = 'NULL'
+            elif self.pbtype == 'BYTES':
+                outer_init = '{0, NULL}'
             else:
                 outer_init = 'NULL'
         elif self.allocation == 'CALLBACK':
@@ -982,6 +1074,22 @@ class Field(ProtoElement):
         '''Return the #define for the tag number of this field.'''
         identifier = Globals.naming_style.define_name('%s_%s_tag' % (self.struct_name, self.name))
         return '#define %-40s %d\n' % (identifier, self.tag)
+
+    def size_defines(self):
+        '''Return default size #defines for this field, if needed.'''
+        result = ''
+
+        if isinstance(self.max_count, str):
+            result += '#ifndef %s\n' % self.max_count
+            result += '#define %s %d\n' % (self.max_count, self.default_max_count)
+            result += '#endif\n'
+
+        if isinstance(self.max_size, str):
+            result += '#ifndef %s\n' % self.max_size
+            result += '#define %s %d\n' % (self.max_size, self.default_max_size)
+            result += '#endif\n'
+
+        return result
 
     def fieldlist(self):
         '''Return the FIELDLIST macro entry for this field.
@@ -1018,6 +1126,9 @@ class Field(ProtoElement):
         If the estimate is wrong, it will result in compile time error and
         user having to specify descriptor_width option.
         '''
+        max_size = self.max_size if isinstance(self.max_size, int) else self.default_max_size
+        max_count = self.max_count if isinstance(self.max_count, int) else self.default_max_count
+
         if self.allocation == 'POINTER' or self.pbtype == 'EXTENSION':
             size = 8
             alignment = 8
@@ -1036,10 +1147,10 @@ class Field(ProtoElement):
             if self.pbtype == 'MSG_W_CB':
                 size += 16
         elif self.pbtype in ['STRING', 'FIXED_LENGTH_BYTES']:
-            size = self.max_size
+            size = max_size
             alignment = 4
         elif self.pbtype == 'BYTES':
-            size = self.max_size + 4
+            size = max_size + 4
             alignment = 4
         elif self.data_item_size is not None:
             size = self.data_item_size
@@ -1049,11 +1160,11 @@ class Field(ProtoElement):
         else:
             raise Exception("Unhandled field type: %s" % self.pbtype)
 
-        if self.rules in ['REPEATED', 'FIXARRAY'] and self.allocation == 'STATIC':
-            size *= self.max_count
+        if self.rules in ['REPEATED', 'FIXARRAY']:
+            size *= max_count
 
         if self.rules not in ('REQUIRED', 'SINGULAR'):
-            size += 4
+            size += 8 # Maximum size of pb_size_t
 
         if size % alignment != 0:
             # Estimate how much alignment requirements will increase the size.
@@ -1161,6 +1272,7 @@ class ExtensionRange(Field):
         self.max_count = 0
         self.data_item_size = 0
         self.fixed_count = False
+        self.sort_has_beginning = False
         self.callback_datatype = 'pb_extension_t*'
         self.initializer = None
 
@@ -1186,6 +1298,14 @@ class ExtensionField(Field):
     def __init__(self, fullname, desc, field_options):
         self.fullname = fullname
         self.extendee_name = names_from_type_name(desc.extendee)
+
+        if not field_options.HasField('fallback_type'):
+            # The nanopb-1.0 change to fallback_type = FT_STATIC can cause
+            # bugs in code that expects the extension to have callback type.
+            # Because this is not detectable at compile-time, we play it safe
+            # and keep the old default for extensions.
+            field_options.fallback_type = nanopb_pb2.FT_CALLBACK
+
         Field.__init__(self, self.fullname + "extmsg", desc, field_options)
 
         if self.rules != 'OPTIONAL':
@@ -1209,7 +1329,7 @@ class ExtensionField(Field):
             msg +='   type of extension fields is currently supported. */\n'
             return msg
 
-        return ('extern const pb_extension_type_t %s; /* field type: %s */\n' %
+        return ('extern const pb_msgdesc_t %s; /* field type: %s */\n' %
             (Globals.naming_style.var_name(self.fullname), str(self).strip()))
 
     def extension_def(self, dependencies):
@@ -1222,12 +1342,8 @@ class ExtensionField(Field):
         result += str(self.msg)
         result += self.msg.fields_declaration(dependencies)
         result += 'pb_byte_t %s_default[] = {0x00};\n' % Globals.naming_style.var_name(self.msg.name)
+        result += '#define %s_msg %s\n' % (Globals.naming_style.type_name(self.msg.name), Globals.naming_style.type_name(self.fullname))
         result += self.msg.fields_definition(dependencies)
-        result += 'const pb_extension_type_t %s = {\n' % Globals.naming_style.var_name(self.fullname)
-        result += '    NULL,\n'
-        result += '    NULL,\n'
-        result += '    &%s_msg\n' % Globals.naming_style.type_name(self.msg.name)
-        result += '};\n'
         return result
 
 
@@ -1247,6 +1363,7 @@ class OneOf(Field):
         self.rules = 'ONEOF'
         self.anonymous = oneof_options.anonymous_oneof
         self.sort_by_tag = oneof_options.sort_by_tag
+        self.sort_has_beginning = False
         self.has_msg_cb = False
 
     def add_field(self, field):
@@ -1276,7 +1393,7 @@ class OneOf(Field):
             if self.has_msg_cb:
                 result += '    pb_callback_t cb_' + Globals.naming_style.var_name(self.name) + ';\n'
 
-            result += '    pb_size_t which_' + Globals.naming_style.var_name(self.name) + ";\n"
+            result += '    pb_tag_t which_' + Globals.naming_style.var_name(self.name) + ";\n"
             if self.anonymous:
                 result += '    union {\n'
             else:
@@ -1298,8 +1415,10 @@ class OneOf(Field):
             deps += f.get_dependencies()
         return deps
 
-    def get_initializer(self, null_init):
-        if self.has_msg_cb:
+    def get_initializer(self, null_init, beginning_init = False):
+        if beginning_init:
+            return ''
+        elif self.has_msg_cb:
             return '{{NULL}, NULL}, 0, {' + self.fields[0].get_initializer(null_init) + '}'
         else:
             return '0, {' + self.fields[0].get_initializer(null_init) + '}'
@@ -1373,9 +1492,11 @@ class Message(ProtoElement):
             self.load_fields(desc, message_options)
 
         self.callback_function = message_options.callback_function
-        if not message_options.HasField('callback_function'):
+        if not message_options.HasField('callback_function') and message_options.name_bound_callbacks:
             # Automatically assign a per-message callback if any field has
             # a special callback_datatype.
+            # The callback_function can be set to "" to disable name-bound
+            # callbacks for the message.
             for field in self.fields:
                 if field.requires_custom_field_callback():
                     self.callback_function = "%s_callback" % self.name
@@ -1466,6 +1587,7 @@ class Message(ProtoElement):
             # Therefore add a dummy field if an empty message occurs.
             result += '    char dummy_field;'
 
+        result += ''.join([f.has_beginning() for f in self.fields])
         result += '\n'.join([str(f) for f in self.fields])
 
         if Globals.protoc_insertion_points:
@@ -1491,10 +1613,13 @@ class Message(ProtoElement):
         if not self.fields:
             return '{0}'
 
-        parts = []
+        parts1 = []
+        parts2 = []
         for field in self.fields:
-            parts.append(field.get_initializer(null_init))
-        return '{' + ', '.join(parts) + '}'
+            beginning = field.get_initializer(null_init, beginning_init = True)
+            if beginning: parts1.append(beginning)
+            parts2.append(field.get_initializer(null_init))
+        return '{' + ', '.join(parts1 + parts2) + '}'
 
     def count_required_fields(self):
         '''Returns number of required fields inside this message'''
@@ -1514,6 +1639,12 @@ class Message(ProtoElement):
             else:
                 yield f
 
+    def size_defines(self):
+        '''Return default size defines needed for the fields, if any.'''
+        result = ''
+        for field in self.all_fields():
+            result += field.size_defines()
+        return result
 
     def field_for_tag(self, tag):
         '''Given a tag number, return the Field instance.'''
@@ -1531,6 +1662,41 @@ class Message(ProtoElement):
             else:
                 count += 1
         return count
+
+    def get_flags(self, dependencies, ancestors = ()):
+        '''Get PB_MSGFLAGs for this message and submessages.'''
+        ancestors = set(ancestors)
+        ancestors.add(self)
+        flags = set()
+
+        if self.has_default_value(dependencies):
+            flags.add('PB_MSGFLAG_R_HAS_DEFVAL')
+
+        for f in self.all_fields():
+            if f.allocation == 'POINTER':
+                flags.add('PB_MSGFLAG_R_HAS_PTRS')
+
+            if f.allocation == 'CALLBACK' or f.pbtype == 'MSG_W_CB':
+                flags.add('PB_MSGFLAG_R_HAS_CBS')
+
+            if f.pbtype == 'EXTENSION':
+                flags.add('PB_MSGFLAG_EXTENSIBLE')
+                flags.add('PB_MSGFLAG_R_HAS_EXTS')
+
+            if f.pbtype in ['MESSAGE', 'MSG_W_CB']:
+                submsg = dependencies.get(str(f.submsgname))
+                if submsg in ancestors:
+                    # Skip recursive reference
+                    pass
+                elif submsg:
+                    # Collect flags recursively
+                    for flag in submsg.get_flags(dependencies, ancestors):
+                        if flag.startswith('PB_MSGFLAG_R_') or flag.startswith('PB_MSGFLAG_COLLECT'):
+                            flags.add(flag)
+                else:
+                    # Collect flags symbolically
+                    flags.add('PB_MSGFLAG_COLLECT(%s_FLAGS)' % Globals.naming_style.define_name(f.submsgname))
+        return flags
 
     def fields_declaration(self, dependencies):
         '''Return X-macro declaration of all fields in this message.'''
@@ -1554,8 +1720,8 @@ class Message(ProtoElement):
 
         has_callbacks = bool([f for f in self.fields if f.has_callbacks()])
         if has_callbacks:
-            if self.callback_function != 'pb_default_field_callback':
-                result += "extern bool %s(pb_istream_t *istream, pb_ostream_t *ostream, const pb_field_t *field);\n" % self.callback_function
+            if self.callback_function not in ['', 'pb_default_field_callback']:
+                result += "extern bool %s(pb_decode_ctx_t *istream, pb_encode_ctx_t *ostream, const pb_field_iter_t *field);\n" % self.callback_function
             result += "#define %s_CALLBACK %s\n" % (
                 Globals.naming_style.define_name(self.name),
                 self.callback_function)
@@ -1570,6 +1736,22 @@ class Message(ProtoElement):
                 hexcoded)
         else:
             result += '#define %s_DEFAULT NULL\n' % Globals.naming_style.define_name(self.name)
+
+        # Collect message flags recursively
+        flags = self.get_flags(dependencies)
+        flagstr = ' | '.join(sorted(flags))
+        if not flagstr: flagstr = '0'
+        flagstr = '#define %s_FLAGS (%s)\n' % (Globals.naming_style.define_name(self.name), flagstr)
+
+        guards = [x.replace('PB_MSGFLAG_COLLECT', '').strip('()') for x in flags if x.startswith('PB_MSGFLAG_COLLECT')]
+        if guards:
+            # Add ifdef guard for message flags imported from other files.
+            # This is necessary to handle cyclic messages across multiple files.
+            result += '#if %s\n' % ' && '.join('defined(%s)' % x for x in guards)
+            result += flagstr
+            result += '#endif\n'
+        else:
+            result += flagstr
 
         for field in sorted_fields:
             if field.pbtype in ['MESSAGE', 'MSG_W_CB']:
@@ -1637,8 +1819,10 @@ class Message(ProtoElement):
     def fields_definition(self, dependencies):
         '''Return the field descriptor definition that goes in .pb.c file.'''
         width = self.required_descriptor_width(dependencies)
-        if width == 1:
-          width = 'AUTO'
+        if width <= int(nanopb_pb2.DS_SMALL):
+            width = 'S'
+        else:
+            width = 'L'
 
         result = 'PB_BIND(%s, %s, %s)\n' % (
             Globals.naming_style.define_name(self.name),
@@ -1647,31 +1831,50 @@ class Message(ProtoElement):
         return result
 
     def required_descriptor_width(self, dependencies):
-        '''Estimate how many words are necessary for each field descriptor.'''
+        '''Determine if the message fits the small field descriptor format.'''
         if self.descriptorsize != nanopb_pb2.DS_AUTO:
             return int(self.descriptorsize)
 
         if not self.fields:
-          return 1
+          return int(nanopb_pb2.DS_SMALL)
 
         max_tag = max(field.tag for field in self.all_fields())
         max_offset = self.data_size(dependencies)
-        max_arraysize = max((field.max_count or 0) for field in self.all_fields())
+        max_arraysize = max((field.max_count if isinstance(field.max_count, int) else 0)
+                            for field in self.all_fields())
         max_datasize = max(field.data_size(dependencies) for field in self.all_fields())
 
-        if max_arraysize > 0xFFFF:
-            return 8
-        elif (max_tag > 0x3FF or max_offset > 0xFFFF or
-              max_arraysize > 0x0FFF or max_datasize > 0x0FFF):
-            return 4
-        elif max_tag > 0x3F or max_offset > 0xFF:
-            return 2
+        # Bit counts must match the format definitions in pb.h.
+        fits_small = (
+            (max_tag >> 12) == 0 and
+            (max_offset >> 12) == 0 and
+            (max_arraysize >> 8) == 0 and
+            (max_datasize >> 12) == 0
+        )
+
+        if fits_small:
+            return int(nanopb_pb2.DS_SMALL)
         else:
-            # NOTE: Macro logic in pb.h ensures that width 1 will
-            # be raised to 2 automatically for string/submsg fields
-            # and repeated fields. Thus only tag and offset need to
-            # be checked.
-            return 1
+            return int(nanopb_pb2.DS_LARGE)
+
+    def nesting_depth(self, dependencies, ancestors = ()):
+        '''Return depth of the message hierarchy, up to first cyclic
+        point. For example A->B->C->A has depth of 3.'''
+        ancestors = set(ancestors)
+        ancestors.add(self)
+
+        depth = 1
+        for f in self.fields:
+            if f.pbtype in ['MESSAGE', 'MSG_W_CB']:
+                submsg = dependencies.get(str(f.submsgname))
+                if submsg in ancestors:
+                    pass
+                elif submsg:
+                    depth = max(depth, submsg.nesting_depth(dependencies, ancestors) + 1)
+                else:
+                    # Assume the unknown submessage doesn't have submessages
+                    depth = max(depth, 2)
+        return depth
 
     def data_size(self, dependencies):
         '''Return approximate sizeof(struct) in the compiled code.'''
@@ -1690,14 +1893,26 @@ class Message(ProtoElement):
 
         return size
 
+    def has_default_value(self, dependencies):
+        '''Returns True if this message includes default values.'''
+
+        if not self.desc:
+            return False
+
+        if self.desc.options.map_entry:
+            return False
+
+        for field in self.fields:
+            if field.has_default_value(dependencies):
+                return True
+
+        return False
+
     def default_value(self, dependencies):
         '''Generate serialized protobuf message that contains the
         default values for optional fields.'''
 
-        if not self.desc:
-            return b''
-
-        if self.desc.options.map_entry:
+        if not self.has_default_value(dependencies):
             return b''
 
         optional_only = copy.deepcopy(self.desc)
@@ -1707,13 +1922,9 @@ class Message(ProtoElement):
         for field in reversed(list(optional_only.field)):
             field.ClearField(str('extendee'))
             parsed_field = self.field_for_tag(field.number)
-            if parsed_field is None or parsed_field.allocation != 'STATIC':
+            if not parsed_field or not parsed_field.has_default_value(dependencies):
                 optional_only.field.remove(field)
-            elif (field.label == FieldD.LABEL_REPEATED or
-                  field.type == FieldD.TYPE_MESSAGE):
-                optional_only.field.remove(field)
-            elif hasattr(field, 'oneof_index') and field.HasField('oneof_index'):
-                optional_only.field.remove(field)
+
             elif field.type == FieldD.TYPE_ENUM:
                 # The partial descriptor doesn't include the enum type
                 # so we fake it with int64.
@@ -1738,8 +1949,6 @@ class Message(ProtoElement):
                     field.ClearField(str('type_name'))
                 else:
                     optional_only.field.remove(field)
-            elif not field.HasField('default_value'):
-                optional_only.field.remove(field)
 
         if len(optional_only.field) == 0:
             return b''
@@ -1893,9 +2102,10 @@ class MangleNames:
         else:
             self.base_name = Names()
 
-    def create_name(self, names):
+    def create_name(self, names, include_in_map = True):
         '''Create name for a new message / enum.
         Argument can be either string or Names instance.
+        If include_in_map is True, a mapping define is created from the original name.
         '''
         if str(names) not in self.name_mapping:
             if self.mangle_names in (nanopb_pb2.M_NONE, nanopb_pb2.M_PACKAGE_INITIALS):
@@ -1906,6 +2116,9 @@ class MangleNames:
                 new_name = Names(names.parts[-1])
             else:
                 new_name = Names(names)
+
+            if not include_in_map:
+                return new_name
 
             if str(new_name) in self.reverse_name_mapping:
                 sys.stderr.write("Warning: Duplicate name with mangle_names=%s: %s and %s map to %s\n" %
@@ -2014,12 +2227,12 @@ class ProtoFile:
                 if field.type in (FieldD.TYPE_MESSAGE, FieldD.TYPE_ENUM):
                     field.type_name = self.manglenames.mangle_field_typename(field.type_name)
 
-            # Check for circular dependencies
+            # Check for circular dependencies and break them automatically
             msgobject = Message(name, message, message_options, comment_path, self.comment_locations)
             if check_recursive_dependencies(msgobject, self.messages):
                 message_options.type = message_options.fallback_type
-                sys.stderr.write('Breaking circular dependency at message %s by converting to %s\n'
-                                 % (msgobject.name, nanopb_pb2.FieldType.Name(message_options.type)))
+                if message_options.type == nanopb_pb2.FT_STATIC:
+                    message_options.type = nanopb_pb2.FT_CALLBACK
                 msgobject = Message(name, message, message_options, comment_path, self.comment_locations)
             self.messages.append(msgobject)
 
@@ -2109,12 +2322,11 @@ class ProtoFile:
         else:
             yield '/* Generated by %s at %s. */\n\n' % (nanopb_version, time.asctime())
 
-        if self.fdesc.package:
-            symbol = make_identifier(self.fdesc.package + '_' + headername)
-        else:
-            symbol = make_identifier(headername)
-        yield '#ifndef PB_%s_INCLUDED\n' % symbol
-        yield '#define PB_%s_INCLUDED\n' % symbol
+        header_basename = os.path.basename(headername)
+        hdrname_symbol = make_identifier(str(self.manglenames.create_name(header_basename, False)))
+        hdrname_symbol_noext = make_identifier(str(self.manglenames.create_name(header_basename.split('.')[0], False)))
+        yield '#ifndef %s_INCLUDED\n' % hdrname_symbol
+        yield '#define %s_INCLUDED\n' % hdrname_symbol
         if self.math_include_required:
             yield '#include <math.h>\n'
         try:
@@ -2142,10 +2354,17 @@ class ProtoFile:
 
         yield '\n'
 
-        yield '#if PB_PROTO_HEADER_VERSION != 40\n'
+        yield '#if PB_PROTO_HEADER_VERSION != %d\n' % PB_PROTO_HEADER_VERSION
         yield '#error Regenerate this file with the current version of nanopb generator.\n'
         yield '#endif\n'
         yield '\n'
+
+        size_defines = ''.join(m.size_defines() for m in self.messages + self.extensions)
+        if size_defines:
+            yield '/* Default sizes for fields. Can be overridden using compiler settings */\n'
+            yield '/* or using nanopb_generator options. */\n'
+            yield size_defines
+            yield '\n'
 
         if self.enums:
             yield '/* Enum definitions */\n'
@@ -2170,13 +2389,13 @@ class ProtoFile:
         yield '#endif\n\n'
 
         if self.enums:
-                yield '/* Helper constants for enums */\n'
-                for enum in self.enums:
-                    yield enum.auxiliary_defines() + '\n'
+            yield '/* Helper constants for enums */\n'
+            for enum in self.enums:
+                yield enum.auxiliary_defines() + '\n'
 
-                for msg in self.messages:
-                    yield msg.enumtype_defines() + '\n'
-                yield '\n'
+            for msg in self.messages:
+                yield msg.enumtype_defines() + '\n'
+            yield '\n'
 
         if self.messages:
             yield '/* Initializer values for message structs */\n'
@@ -2204,14 +2423,14 @@ class ProtoFile:
                 yield extension.tags()
             yield '\n'
 
-            yield '/* Struct field encoding specification for nanopb */\n'
+            yield '/* X-macro definition of the message fields */\n'
             for msg in self.messages:
                 yield msg.fields_declaration(self.dependencies) + '\n'
-            for msg in self.messages:
-                yield 'extern const pb_msgdesc_t %s_msg;\n' % Globals.naming_style.type_name(msg.name)
             yield '\n'
 
-            yield '/* Defines for backwards compatibility with code written before nanopb-0.4.0 */\n'
+            yield '/* Message descriptors for use with pb_encode/pb_decode */\n'
+            for msg in self.messages:
+                yield 'extern const pb_msgdesc_t %s_msg;\n' % Globals.naming_style.type_name(msg.name)
             for msg in self.messages:
               yield '#define %s &%s_msg\n' % (
                 Globals.naming_style.define_name('%s_fields' % msg.name),
@@ -2257,7 +2476,7 @@ class ProtoFile:
 
                     if identifier == max_messagesize[0]:
                         guards[cpp_guard].add('#define %-40s %s' % (
-                            Globals.naming_style.define_name(symbol + "_MAX_SIZE"), Globals.naming_style.define_name(identifier)))
+                            Globals.naming_style.define_name(hdrname_symbol + "_MAX_SIZE"), Globals.naming_style.define_name(identifier)))
 
                 else:
                     yield '/* %s depends on runtime parameters */\n' % identifier
@@ -2272,28 +2491,25 @@ class ProtoFile:
             yield '\n'
 
             if [msg for msg in self.messages if hasattr(msg,'msgid')]:
-              yield '/* Message IDs (where set with "msgid" option) */\n'
-              for msg in self.messages:
-                  if hasattr(msg,'msgid'):
-                      yield '#define PB_MSG_%d %s\n' % (msg.msgid, msg.name)
-              yield '\n'
+                yield '/* Message IDs (where set with "msgid" option) */\n'
+                for msg in self.messages:
+                    if hasattr(msg,'msgid'):
+                        yield '#define PB_MSG_%d %s\n' % (msg.msgid, msg.name)
+                for msg in self.messages:
+                    if hasattr(msg,'msgid'):
+                        yield '#define %s_msgid %d\n' % (msg.name, msg.msgid)
+                yield '\n'
 
-              symbol = make_identifier(headername.split('.')[0])
-              yield '#define %s_MESSAGES \\\n' % symbol
+                yield '#define %s \\\n' % Globals.naming_style.define_name(hdrname_symbol_noext + "_MESSAGES")
 
-              for msg in self.messages:
-                  m = "-1"
-                  msize = msg.encoded_size(self.dependencies)
-                  if msize is not None:
-                      m = msize
-                  if hasattr(msg,'msgid'):
-                      yield '\tPB_MSG(%d,%s,%s) \\\n' % (msg.msgid, m, msg.name)
-              yield '\n'
-
-              for msg in self.messages:
-                  if hasattr(msg,'msgid'):
-                      yield '#define %s_msgid %d\n' % (msg.name, msg.msgid)
-              yield '\n'
+                for msg in self.messages:
+                    m = "-1"
+                    msize = msg.encoded_size(self.dependencies)
+                    if msize is not None:
+                        m = msize
+                    if hasattr(msg,'msgid'):
+                        yield '\tPB_MSG(%d,%s,%s) \\\n' % (msg.msgid, m, msg.name)
+                yield '\n'
 
         # Check if there is any name mangling active
         pairs = [x for x in self.manglenames.reverse_name_mapping.items() if str(x[0]) != str(x[1])]
@@ -2339,24 +2555,23 @@ class ProtoFile:
         if Globals.protoc_insertion_points:
             yield '/* @@protoc_insertion_point(includes) */\n'
 
-        yield '#if PB_PROTO_HEADER_VERSION != 40\n'
+        yield '#if PB_PROTO_HEADER_VERSION != %d\n' % PB_PROTO_HEADER_VERSION
         yield '#error Regenerate this file with the current version of nanopb generator.\n'
         yield '#endif\n'
         yield '\n'
 
-        # Check if any messages exceed the 64 kB limit of 16-bit pb_size_t
-        exceeds_64kB = []
+        # Check if any messages require the larger descriptor format
+        # This check has to be before PB_BIND() to avoid excessive error messages about the same thing
+        needs_largedesc = []
         for msg in self.messages:
-            size = msg.data_size(self.dependencies)
-            if size >= 65536:
-                exceeds_64kB.append(str(msg.name))
+            if msg.required_descriptor_width(self.dependencies) > int(nanopb_pb2.DS_SMALL):
+                needs_largedesc.append(str(msg.name))
 
-        if exceeds_64kB:
-            yield '\n/* The following messages exceed 64kB in size: ' + ', '.join(exceeds_64kB) + ' */\n'
-            yield '\n/* The PB_FIELD_32BIT compilation option must be defined to support messages that exceed 64 kB in size. */\n'
-            yield '#ifndef PB_FIELD_32BIT\n'
-            yield '#error Enable PB_FIELD_32BIT to support messages exceeding 64kB in size: ' + ', '.join(exceeds_64kB) + '\n'
-            yield '#endif\n'
+        if needs_largedesc:
+            yield '\n/* The PB_NO_LARGEMSG setting limits message sizes and tags to max 4095. */\n'
+            yield '#if PB_NO_LARGEMSG\n'
+            yield '#error These messages are too large for PB_NO_LARGEMSG: ' + ', '.join(needs_largedesc) + '\n'
+            yield '#endif\n\n'
 
         # Generate the message field definitions (PB_BIND() call)
         for msg in self.messages:
@@ -2385,6 +2600,14 @@ class ProtoFile:
                 yield '       setting PB_MAX_REQUIRED_FIELDS to %d or more.\n' % largest_count
                 yield '#endif\n'
 
+            largest_depth_msg = max(self.messages, key = lambda m: m.nesting_depth(self.dependencies))
+            largest_depth = largest_depth_msg.nesting_depth(self.dependencies)
+            if largest_depth > 1:
+                yield '\n/* Check for nesting depth when recursion is disabled. */\n'
+                yield '#if (PB_MESSAGE_NESTING < %d && PB_NO_RECURSION)\n' % largest_depth
+                yield '#error Processing %s without recursion requires PB_MESSAGE_NESTING >= %d\n' % (largest_depth_msg.name, largest_depth)
+                yield "#endif\n"
+
         # Add check for sizeof(double)
         has_double = False
         for msg in self.messages:
@@ -2396,7 +2619,7 @@ class ProtoFile:
             yield '\n'
             yield '#ifndef PB_CONVERT_DOUBLE_FLOAT\n'
             yield '/* On some platforms (such as AVR), double is really float.\n'
-            yield ' * To be able to encode/decode double on these platforms, you need.\n'
+            yield ' * To be able to encode/decode double on these platforms, you need\n'
             yield ' * to define PB_CONVERT_DOUBLE_FLOAT in pb.h or compiler command line.\n'
             yield ' */\n'
             yield 'PB_STATIC_ASSERT(sizeof(double) == 8, DOUBLE_MUST_BE_8_BYTES)\n'
@@ -2559,14 +2782,14 @@ optparser.add_option("-Q", "--generated-include-format", dest="genformat",
     metavar="FORMAT", default='#include "%s"',
     help="Set format string to use for including other .pb.h files. Value can be 'quote', 'bracket' or a format string. [default: %default]")
 optparser.add_option("-L", "--library-include-format", dest="libformat",
-    metavar="FORMAT", default='#include <%s>',
+    metavar="FORMAT", default='#include <nanopb/%s>',
     help="Set format string to use for including the nanopb pb.h header. Value can be 'quote', 'bracket' or a format string. [default: %default]")
 optparser.add_option("--strip-path", dest="strip_path", action="store_true", default=False,
     help="Strip directory path from #included .pb.h file name")
 optparser.add_option("--no-strip-path", dest="strip_path", action="store_false",
     help="Opposite of --strip-path (default since 0.4.0)")
 optparser.add_option("--cpp-descriptors", action="store_true",
-    help="Generate C++ descriptors to lookup by type (e.g. pb_field_t for a message)")
+    help="Generate C++ descriptors to lookup by type (e.g. pb_msgdesc_t for a message)")
 optparser.add_option("-T", "--no-timestamp", dest="notimestamp", action="store_true", default=True,
     help="Don't add timestamp to .pb.h and .pb.c preambles (default since 0.4.0)")
 optparser.add_option("-t", "--timestamp", dest="notimestamp", action="store_false", default=True,
@@ -2619,7 +2842,7 @@ def process_cmdline(args, is_plugin):
     if options.quiet:
         options.verbose = False
 
-    include_formats = {'quote': '#include "%s"', 'bracket': '#include <%s>'}
+    include_formats = {'quote': '#include "nanopb/%s"', 'bracket': '#include <nanopb/%s>'}
     options.libformat = include_formats.get(options.libformat, options.libformat)
     options.genformat = include_formats.get(options.genformat, options.genformat)
 

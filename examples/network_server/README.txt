@@ -12,9 +12,9 @@ user@host:~/nanopb/examples/network_server$ make        # Build the example
 protoc -ofileproto.pb fileproto.proto
 python ../../generator/nanopb_generator.py fileproto.pb
 Writing to fileproto.pb.h and fileproto.pb.c
-cc -ansi -Wall -Werror -I .. -g -O0 -I../.. -o server server.c
+cc -std=c99 -Wall -Werror -I .. -g -O0 -I../.. -o server server.c
     ../../pb_decode.c ../../pb_encode.c fileproto.pb.c common.c
-cc -ansi -Wall -Werror -I .. -g -O0 -I../.. -o client client.c
+cc -std=c99 -Wall -Werror -I .. -g -O0 -I../.. -o client client.c
     ../../pb_decode.c ../../pb_encode.c fileproto.pb.c common.c
 
 user@host:~/nanopb/examples/network_server$ ./server &  # Start the server on background
@@ -45,6 +45,7 @@ example Python or Java.
 
 fileproto.options contains the nanopb-specific options for the protocol file. This
 sets the amount of space allocated for file names when decoding messages.
+The total number of files is unlimited, as they are processed using callback functions.
 
 common.c/h contains functions that allow nanopb to read and write directly from
 network socket. This way there is no need to allocate a separate buffer to store

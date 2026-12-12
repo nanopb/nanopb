@@ -1,7 +1,7 @@
 /* Make sure that all fields are freed in various scenarios. */
 
-#include <pb_decode.h>
-#include <pb_encode.h>
+#include <nanopb/pb_decode.h>
+#include <nanopb/pb_encode.h>
 #include <malloc_wrappers.h>
 #include <stdio.h>
 #include <test_helpers.h>
@@ -48,11 +48,11 @@ static bool test_TestMessage()
     /* Construct a message with various fields filled in */
     {
         TestMessage msg = TestMessage_init_zero;
-        pb_ostream_t stream;
+        pb_encode_ctx_t stream;
 
         fill_TestMessage(&msg);
         
-        stream = pb_ostream_from_buffer(buffer, sizeof(buffer));
+        pb_init_encode_ctx_for_buffer(&stream, buffer, sizeof(buffer));
         if (!pb_encode(&stream, TestMessage_fields, &msg))
         {
             fprintf(stderr, "Encode failed: %s\n", PB_GET_ERROR(&stream));
@@ -68,7 +68,7 @@ static bool test_TestMessage()
     /* Decode memory using dynamic allocation */
     {
         TestMessage msg = TestMessage_init_zero;
-        pb_istream_t stream;
+        pb_decode_ctx_t stream;
         SubMessage ext2_dest;
 
         msg.extensions = &ext1;
@@ -79,7 +79,12 @@ static bool test_TestMessage()
         ext2.dest = &ext2_dest;
         ext2.next = NULL;
         
-        stream = pb_istream_from_buffer(buffer, msgsize);
+        pb_init_decode_ctx_for_buffer(&stream, buffer, msgsize);
+
+#if PB_NO_DEFAULT_ALLOCATOR
+        stream.allocator = malloc_wrappers_allocator;
+#endif
+
         if (!pb_decode(&stream, TestMessage_fields, &msg))
         {
             fprintf(stderr, "Decode failed: %s\n", PB_GET_ERROR(&stream));
@@ -89,7 +94,8 @@ static bool test_TestMessage()
         /* Make sure it encodes back to same data */
         {
             uint8_t buffer2[256];
-            pb_ostream_t ostream = pb_ostream_from_buffer(buffer2, sizeof(buffer2));
+            pb_encode_ctx_t ostream;
+            pb_init_encode_ctx_for_buffer(&ostream, buffer2, sizeof(buffer2));
             TEST(pb_encode(&ostream, TestMessage_fields, &msg));
             TEST(ostream.bytes_written == msgsize);
             TEST(memcmp(buffer, buffer2, msgsize) == 0);
@@ -99,25 +105,34 @@ static bool test_TestMessage()
         TEST(get_alloc_count() > 0);
         
         /* Make sure that pb_release releases everything */
-        pb_release(TestMessage_fields, &msg);
+        pb_release(&stream, TestMessage_fields, &msg);
         TEST(get_alloc_count() == 0);
         
         /* Check that double-free is a no-op */
-        pb_release(TestMessage_fields, &msg);
+        pb_release(&stream, TestMessage_fields, &msg);
         TEST(get_alloc_count() == 0);
     }
     
     return true;
 }
 
-/* Oneofs */
+static bool encode_SubMessage(pb_encode_ctx_t *ctx, const pb_field_iter_t *field, void * const *arg)
+{
+    SubMessage submsg = SubMessage_init_zero;
+    submsg.dynamic_str = "abcd";
+    return pb_encode_tag_for_field(ctx, field)
+        && pb_encode_submessage(ctx, SubMessage_fields, &submsg);
+}
+
+/* Test proper release when multiple fields of oneof occur repeatedly in a message. */
 static bool test_OneofMessage()
 {
-    uint8_t buffer[256];
+    uint8_t buffer[512];
     size_t msgsize;
 
     {
-        pb_ostream_t stream = pb_ostream_from_buffer(buffer, sizeof(buffer));
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_for_buffer(&stream, buffer, sizeof(buffer));
 
         /* Encode first with TestMessage */
         {
@@ -126,6 +141,34 @@ static bool test_OneofMessage()
 
             fill_TestMessage(&msg.msgs.msg1);
 
+            if (!pb_encode(&stream, OneofMessage_fields, &msg))
+            {
+                fprintf(stderr, "Encode failed: %s\n", PB_GET_ERROR(&stream));
+                return false;
+            }
+        }
+
+        /* Encode callback SubMessage, replacing the oneof item */
+        {
+            OneofMessage msg = OneofMessage_init_zero;
+            msg.which_msgs = OneofMessage_msg3_tag;
+
+            msg.msgs.msg3.funcs.encode = &encode_SubMessage;
+
+            if (!pb_encode(&stream, OneofMessage_fields, &msg))
+            {
+                fprintf(stderr, "Encode failed: %s\n", PB_GET_ERROR(&stream));
+                return false;
+            }
+        }
+
+        /* Encode again with TestMessage */
+        {
+            OneofMessage msg = OneofMessage_init_zero;
+            msg.which_msgs = OneofMessage_msg1_tag;
+
+            msg.msgs.msg1.static_req_submsg.dynamic_str = "12345";
+            
             if (!pb_encode(&stream, OneofMessage_fields, &msg))
             {
                 fprintf(stderr, "Encode failed: %s\n", PB_GET_ERROR(&stream));
@@ -170,12 +213,19 @@ static bool test_OneofMessage()
                 return false;
             }
         }
+
         msgsize = stream.bytes_written;
     }
 
     {
         OneofMessage msg = OneofMessage_init_zero;
-        pb_istream_t stream = pb_istream_from_buffer(buffer, msgsize);
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, buffer, msgsize);
+
+#if PB_NO_DEFAULT_ALLOCATOR
+        stream.allocator = malloc_wrappers_allocator;
+#endif
+
         if (!pb_decode(&stream, OneofMessage_fields, &msg))
         {
             fprintf(stderr, "Decode failed: %s\n", PB_GET_ERROR(&stream));
@@ -193,16 +243,16 @@ static bool test_OneofMessage()
         TEST(msg.msgs.msg2.dynamic_submsg == NULL);
         TEST(msg.last == 88);
 
-        pb_release(OneofMessage_fields, &msg);
+        pb_release(&stream, OneofMessage_fields, &msg);
         TEST(get_alloc_count() == 0);
-        pb_release(OneofMessage_fields, &msg);
+        pb_release(&stream, OneofMessage_fields, &msg);
         TEST(get_alloc_count() == 0);
     }
 
     return true;
 }
 
-static bool dummy_decode_cb(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool dummy_decode_cb(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     return false;
 }
@@ -215,19 +265,22 @@ static bool test_Garbage()
 
     {
         OneofMessage msg = OneofMessage_init_zero;
-        pb_istream_t stream = pb_istream_from_buffer(buffer, msgsize);
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, buffer, msgsize);
         TEST(!pb_decode(&stream, OneofMessage_fields, &msg));
     }
 
     {
         TestMessage msg = TestMessage_init_zero;
-        pb_istream_t stream = pb_istream_from_buffer(buffer, msgsize);
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, buffer, msgsize);
         TEST(!pb_decode(&stream, TestMessage_fields, &msg));
     }
 
     {
         RepeatedMessage msg = RepeatedMessage_init_zero;
-        pb_istream_t stream = pb_istream_from_buffer(buffer, msgsize);
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, buffer, msgsize);
         msg.subs.arg = NULL;
         msg.subs.funcs.decode = dummy_decode_cb;
         TEST(!pb_decode(&stream, RepeatedMessage_fields, &msg));
@@ -261,7 +314,8 @@ static bool test_StaticRepeatedError()
     for (i = 0; i < sizeof(inputs) / sizeof(inputs[0]); i++)
     {
         TestMessage msg;
-        pb_istream_t stream = pb_istream_from_buffer(inputs[i].data, inputs[i].size);
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, inputs[i].data, inputs[i].size);
         memset(&msg, 0xAA, sizeof(msg));
         msg.extensions = NULL;
         TEST(!pb_decode(&stream, TestMessage_fields, &msg));
@@ -282,12 +336,21 @@ static bool test_DelimitedNoinitError()
 
     {
         SubMessage msg = SubMessage_init_zero;
-        pb_istream_t stream = pb_istream_from_buffer(first, sizeof(first));
-        TEST(pb_decode_ex(&stream, SubMessage_fields, &msg, PB_DECODE_DELIMITED));
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, first, sizeof(first));
+#if PB_NO_DEFAULT_ALLOCATOR
+        stream.allocator = malloc_wrappers_allocator;
+#endif
+        stream.flags |= PB_DECODE_CTX_FLAG_DELIMITED;
+        TEST(pb_decode(&stream, SubMessage_fields, &msg));
         TEST(get_alloc_count() > 0);
 
-        stream = pb_istream_from_buffer(truncated, sizeof(truncated));
-        TEST(!pb_decode_ex(&stream, SubMessage_fields, &msg, PB_DECODE_DELIMITED | PB_DECODE_NOINIT));
+        pb_init_decode_ctx_for_buffer(&stream, truncated, sizeof(truncated));
+#if PB_NO_DEFAULT_ALLOCATOR
+        stream.allocator = malloc_wrappers_allocator;
+#endif
+        stream.flags |= PB_DECODE_CTX_FLAG_DELIMITED | PB_DECODE_CTX_FLAG_NOINIT;
+        TEST(!pb_decode(&stream, SubMessage_fields, &msg));
         TEST(get_alloc_count() == 0);
         TEST(msg.dynamic_str == NULL);
     }

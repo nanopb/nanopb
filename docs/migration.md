@@ -9,6 +9,228 @@ document.
 Nanopb-1.0.0 (2025-xx-xx)
 -------------------------
 
+### API version compatibility defines
+
+**Rationale:** Several API changes have been made in nanopb-1.0.0.
+To make porting old code easier, a define controls whether compatibility
+wrappers are defined in the headers.
+
+**Changes:** You can optionally define `PB_API_VERSION` to the nanopb
+version that compatibility is aimed for. Use `PB_API_VERSION_v0_4` for
+nanopb-0.4 compatibility, and `PB_API_VERSION_LATEST` or
+`PB_API_VERSION_v1_0` for new code.
+
+**Required actions:** Preferrably use [tools/nanopb_api_updater.py](../tools/nanopb_api_updater.py) to update old code.
+If that is not possible, you can define `PB_API_VERSION` to simplify porting.
+
+### Directory layout reorganized
+
+**Rationale:** Moving nanopb source files to a subdirectory makes build system integration easier.
+Having headers under folder `nanopb` avoids namespace conflicts when including files.
+
+**Changes:** Source files `pb_decode.c` etc. are now under `src/`. Header files `pb_decode.h` etc. are now under `include/nanopb`. Internally `#include "nanopb/pb.h"` is used to include nanopb headers.
+
+**Required actions:** Change compiler include paths as needed. User code can continue to use `#include <pb.h>` as before
+if `include/nanopb` is added to the include path.
+
+### Streams renamed to context
+
+**Rationale:** Previously streams only handled reading/writing. This has
+been replaced with a `ctx` argument that can contain e.g. allocator
+information. The `ctx` pointer is always passed as-is to callbacks, only
+the fields inside are modified during processing. Previously the callbacks
+were given varying `stream` pointers when substreams were processed.
+
+**Changes:** `pb_istream_t` is now `pb_decode_ctx_t` and `pb_ostream_t` is `pb_encode_ctx_t`.
+
+**Required actions:** Rename types or define `PB_API_VERSION` as `PB_API_VERSION_v0_4`.
+`tools/nanopb_api_updater.py` can rename types automatically.
+
+### Stream/context structure members renamed
+
+**Rationale:** To distinguish it from the field callback, `ctx->callback` is renamed to
+`ctx->stream_callback` and its state variable to `stream_callback_state`.
+
+**Required actions:** In custom stream callbacks, change `state` to `stream_callback_state`.
+For initializing `pb_decode_ctx_t` and `pb_encode_ctx_t`, use the new function such as
+`pb_init_encode_ctx_for_callback()`.
+
+### Stream callback function signature changed
+
+**Rationale:** Previously input stream callback only reported success/failure, and the
+reporting of end-of-stream condition was complicated. Now input stream callback returns
+the number of bytes successfully read, which simplifies EOF handling. For output
+stream callbacks the only difference is used of `pb_size_t` instead of `size_t` in argument.
+
+**Required actions:** Update any custom input stream callbacks to follow the specification
+given in `pb_decode.h` comments and [stream callback documentation](reference_pb_decode_h.md#stream-callback).
+
+### Streams require a temporary buffer for varint field callbacks
+
+**Rationale:** Using custom field callbacks with unpacked varint field requires nanopb
+to determine the length of the varint beforehand. Previously a temporary buffer for this
+was allocated on stack. Streams now have an optional temporary buffer, and using it for
+the purpose simplifies code.
+
+**Required actions:** If your code uses custom field callbacks for fields with varint type
+and reads the message data from a custom callback stream, you need to provide a temporary
+buffer of at least 10 bytes to `pb_init_decode_ctx_for_callback`. The API updater script
+does this automatically.
+
+**Error indications:** Error message `"need buffer"` from `pb_decode()`.
+
+### pb_field_t is now pb_field_iter_t in field callback signature
+
+**Rationale:** Back in 0.4.0, `pb_field_t` was renamed into `pb_field_iter_t` to reflect the
+iterator routines in `pb_common.h` that were introduced to access it. A typedef for `pb_field_t`
+was provided for backwards compatibility.
+
+**Changes:** `pb_field_t` typedef is now only defined if `PB_API_VERSION` is defined.
+In particular, this affects field callbacks in user code.
+
+**Required actions:** Rename type to `pb_field_iter_t` or define `PB_API_VERSION` as `PB_API_VERSION_v0_4`.
+`tools/nanopb_api_updater.py` can rename types automatically.
+
+### Initialization of encoding sizing streams changed
+
+**Changes:** Previously a `pb_ostream_t` initialized to zero values, such as with `= {}`,
+acted as a sizing stream. Now the flags and max_size have to be set.
+
+**Required actions:** Use `pb_init_encode_ctx_sizing()` to initialize the encoding context before a size calculating operation.
+
+### Built-in support for null-terminated streams is removed
+
+**Rationale:** Previously nanopb implemented an option to terminate decoding on a null byte.
+This is a non-standard feature which does not exist in other protobuf libraries.
+Retaining it in the core would expand size for a fairly rarely used feature.
+
+**Required actions:** Null-terminated streams can now be handled using a custom stream
+callback. See [tests/framing/](../tests/framing/) for an example.
+
+### All features are enabled by default
+
+**Rationale:** Previously some features were disabled with `PB_NO_xxxx` macro,
+while others were enabled with `PB_ENABLE_xxxx` macros. The disabled features
+got poorer compilation test coverage, and the ABI compatibility depended on
+what was enabled.
+
+**Changes:** All supported features are enabled by default. The exception is
+platform-specific features and special compatibility settings. In particular,
+malloc support and utf8-validation are now enabled by default. The macros are
+now always defined as either `0` or `1`, and instead of `#ifdef`, `#if` should
+be used. New setting `PB_MINIMAL` makes all features default to disabled.
+
+**Required actions:** Check required features, and define e.g. `PB_NO_MALLOC`
+or `PB_NO_VALIDATE_UTF8` to `1` if preferred. If user code uses `#ifdef` on
+the `PB_` feature defines, convert it to `#if`. The `nanopb_api_updater.py`
+script can perform this automatically in most cases.
+
+### Fields keep their .proto file order by default
+
+**Rationale:** For technical reasons, nanopb-0.3.x and earlier required fields
+to be sorted by their tag number in the generated C struct. Nanopb-0.4.x allowed
+using the definition order from .proto file, but kept the old default sorting.
+
+**Changes:** Default value of generator setting `sort_by_tag` is now `false`.
+Fields in generated C structure are in the order they are listed in the `.proto` file.
+
+**Required actions:** If custom initializers or other code relies on the order
+of fields, the option `sort_by_tag = true` can be used to restore old behavior.
+
+### Remove custom extension field callback support
+
+**Rationale:** Previously extension fields used extra `pb_extension_type_t`
+indirection level. This was rarely used, not well-tested and is overlapping
+in functionality with the new context-based callback mechanism.
+
+**Changes:** Only automatically generated extension types are supported.
+
+**Required actions:** If custom extension field callback function was used,
+it can be converted to a context field callback. Any unknown fields are passed
+to the context field callback. See [tests/extra_fields/decode_extra_fields.c](../tests/extra_fields/decode_extra_fields.c).
+
+### Structure size check in functions
+
+**Rationale:** A common mistake has been a mismatch between the `fields` and `struct`
+parameters given to encoding and decoding functions. This can result in access out of
+bounds of the structure, or just garbage data. Same problem can occur if compilation
+options differ between the `.pb.c` and user code files.
+
+**Changes:** The functions that take a `pb_msgdesc_t *fields` arguments have been wrapped
+into macros, which pass `sizeof(struct)` as the last argument. The function itself then
+compares the argument to the size defined in the `fields`, and returns error if they differ.
+
+**Required actions:** Most code works without changes. Problems occur if the type of the
+structure is not known at the callsite and `void*` is used instead. To resolve this, call
+the underlying function (e.g. `pb_decode_s`) with the size argument set to 0.
+
+**Error indications:** *"invalid application of ‘sizeof’ to a void type"* or *"you cannot dereference an operand of type 'void'"*
+
+### Change layout of pointer-type bytes fields
+
+**Rationale:** Previously pointer-type `bytes` fields stored the length of the value in front of the data.
+This made it unsuitable for pointing to a block of raw bytes without length prefix.
+
+**Changes:** Now instead of a direct pointer, there is `pb_bytes_t` structure.
+This contains the size and a pointer to raw byte array.
+
+**Error indications:** Type mismatch compilation errors involving `pb_bytes_t`.
+
+## Removed PB_BYTES_ARRAY_T macro
+
+**Rationale:** Previously the structure for `bytes` fields was declared using `PB_BYTES_ARRAY_T` macro in the generated file.
+This required checking the macro definition to see what was happening.
+
+**Changes:** The structure is now declared directly in the `.pb.h` file, making the generated code easier to understand at the cost of being a few lines longer.
+
+**Required actions:** If `PB_BYTES_ARRAY_T` macro was used in your own code, you can copy the definition from nanopb-0.4. The structure layout itself remains the same.
+
+### Changes to field iterator utility functions
+
+**Rationale:** The functions defined in `pb_common.h` are rarely used in user code.
+Their APIs have seen small changes to better accommodate other changes in the codebase.
+
+**Changes:** `pb_field_iter_find()` takes a third argument, which can be given as `NULL`.
+
+### Changed size_t to pb_size_t in structures
+
+**Rationale:** Previously stream structures used platform `size_t` for the lengths.
+In practice the lengths will not be longer than `pb_size_t` can fit.
+Using `pb_size_t` everywhere avoids unnecessary casts and bound checks.
+The data type of `pb_size_t` is normally equal to `size_t`, but can be smaller if `PB_NO_LARGEMSG` or `PB_SIZE_T_OVERRIDE` is set.
+
+**Required actions:** In some cases `SIZE_MAX` in user code may need to be replaced with `PB_SIZE_MAX` to silence compiler warnings.
+
+### Reserved identifiers in generated headers
+
+**Rationale:** Previously nanopb generator made definitions such as `typedef struct _MyMessage { ... } MyMessage;` and `_MyEnum_MAX`. Identifiers beginning with underscore are reserved in C.
+
+**Changes:** Generator now uses format `typedef struct MyMessage { ... } MyMessage;` and `ENUM_MyEnum_MAX`.
+
+**Required actions:** If forward declarations or enum defines are used in user code, update the identifier names.
+
+**Error indications:** `_MyEnum_MIN undeclared`
+
+### Default fallback type for fields without max size
+
+**Rationale:** Previously string/bytes/array fields without a maximum size or count option
+were converted into `pb_callback_t`. This was often confusing to new users of the library, and
+led to using callbacks even when the simpler maximum size define would have been easier.
+
+**Changes:** Default fallback type is now `FT_STATIC` with compile-time defines such as `MyMessage_myfield_max_size`. These can then be overridden using compiler options or (preferred) using generator options. In either case, it should make the maximum size options more discoverable.
+
+**Required actions:** If you want fields to remain callback type, either add `(nanopb).type = FT_CALLBACK` on the single field, or `(nanopb).fallback_type = FT_CALLBACK` globally.
+
+### Proto3 singular submessages are unconditionally encoded
+
+**Rationale:** Since nanopb-0.4.0, proto3 submessages have had a separate `has_` field,
+consistent with behavior of other protobuf libraries. This can be omitted with generator
+option `proto3_singular_msgs`. Previously submessage was then recursively checked for non-zero
+values.
+
+**Changes:** To simplify code, singular submessages are now unconditionally encoded as zero-length
+value. This decodes to the same result, but takes 2 bytes more in the encoded representation.
+
 ### Remove Python 2 support
 
 **Rationale:** Python 2 interpreter was deprecated in 2020. For backward
