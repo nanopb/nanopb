@@ -2,7 +2,7 @@
 
 ## Protobuf basics
 
-The basic idea in protobuf is to define Messages, which can then be encoded
+The basic idea in [Protocol Buffers](https://protobuf.dev/) is to define Messages, which can then be encoded
 and transferred between systems. All protobuf libraries use a common `.proto` format
 for describing the message formats and the encoded message data is compatible.
 
@@ -14,6 +14,7 @@ represented to the user program. For nanopb, the data is stored in C structs.
 For starters, consider this simple message:
 
 ```
+syntax = "proto2";
 message Example {
     required int32 value = 1;
 }
