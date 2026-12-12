@@ -214,7 +214,8 @@ TSRule('''(
     '#error FIXME: nanopb_api_updater.py is not capable of doing this change automatically:\n' +
     '// - stream callback must be updated to return pb_size_t.\n' +
     'pb_decode_ctx_t {var};\n' +
-    'pb_init_decode_ctx_for_callback(&{var}, {func}, {state}, {size}, NULL, 0);'
+    'pb_byte_t {var}_tmpbuf[16];\n' +
+    'pb_init_decode_ctx_for_callback(&{var}, {func}, {state}, {size}, {var}_tmpbuf, sizeof({var}_tmpbuf));'
 ),
 
 # pb_ostream_t stream = {func, state, size}

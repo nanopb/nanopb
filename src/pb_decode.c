@@ -723,6 +723,17 @@ static bool checkreturn open_callback_substream(pb_decode_ctx_t *ctx, pb_wire_ty
     }
     else if (wire_type == PB_WT_VARINT)
     {
+#if !PB_NO_STREAM_CALLBACK
+        if (ctx->stream_callback != NULL)
+        {
+            if (ctx->buffer_size < PB_VARINT_MAX_LENGTH)
+                PB_RETURN_ERROR(ctx, "need buffer");
+
+            if (!pb_fill_stream_buffer(ctx, PB_VARINT_MAX_LENGTH))
+                return false;
+        }
+#endif
+
         // Read ahead in the stream buffer to find varint length
         pb_size_t available = pb_bytes_available(ctx);
         length = 0;
@@ -1523,34 +1534,6 @@ static bool decode_callback_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type
 {
     bool status = true;
 
-#if !PB_NO_STREAM_CALLBACK
-    // When decoding varint-type fields from a stream we need to be able to read ahead
-    // in order to determine the field payload length.
-    // Note: we must restore this before return from the function
-    bool use_tmp_buffer = false;
-    const pb_byte_t *orig_rdpos = NULL;
-    pb_byte_t *orig_buffer = NULL;
-    pb_size_t orig_buffer_size = 0;
-    pb_byte_t tmp_buffer[PB_VARINT_MAX_LENGTH];
-    if (wire_type == PB_WT_VARINT
-        && ctx->stream_callback != NULL
-        && pb_bytes_available(ctx) < PB_VARINT_MAX_LENGTH)
-    {
-        pb_size_t orig_bytes_left = ctx->bytes_left;
-        if (!pb_read_varint_to_mem(ctx, tmp_buffer))
-            return false;
-
-        use_tmp_buffer = true;
-        orig_rdpos = ctx->rdpos;
-        orig_buffer = ctx->buffer;
-        orig_buffer_size = ctx->buffer_size;
-        ctx->rdpos = tmp_buffer;  // cppcheck-suppress[autoVariables] ; ctx->rdpos is restored before exit from scope
-        ctx->buffer = tmp_buffer; // cppcheck-suppress[autoVariables] ; ctx->buffer is restored before exit from scope
-        ctx->buffer_size = sizeof(tmp_buffer);
-        ctx->bytes_left = orig_bytes_left;
-    }
-#endif
-
     if (PB_HTYPE(field->type) == PB_HTYPE_ONEOF)
     {
         *(pb_tag_t*)field->pSize = field->tag;
@@ -1634,15 +1617,6 @@ static bool decode_callback_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type
     {
         status = false;
     }
-
-#if !PB_NO_STREAM_CALLBACK
-    if (use_tmp_buffer)
-    {
-        ctx->buffer = orig_buffer;
-        ctx->rdpos = orig_rdpos;
-        ctx->buffer_size = orig_buffer_size;
-    }
-#endif
 
     if (!status)
     {

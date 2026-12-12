@@ -292,6 +292,7 @@ Common error messages are:
 * **"io error"**:                 Stream callback returned `false` without setting `errmsg`.
 * **"max_depth exceeded"**:       Message hierarchy depth exceeded `PB_MESSAGE_NESTING_MAX`.
 * **"missing required field"**:   A field with proto2 `required` specifier was not present in a message.
+* **"need buffer"**:              `pb_init_decode_ctx_for_callback()` needs a buffer to handle varint callbacks.
 * **"no allocator"**:             `PB_NO_DEFAULT_ALLOCATOR` was set and no context allocator was provided.
 * **"no malloc support"**:        `PB_NO_MALLOC` was set and `FT_POINTER` field was being decoded.
 * **"null descriptor"**:          Internal error or corrupted message descriptor data.

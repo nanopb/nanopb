@@ -306,11 +306,16 @@ Initializes an encoding context for passing data to a custom callback function.
 | buf                  | Temporary buffer or `NULL`
 | bufsize              | Size of the temporary buffer or `0`
 
-Providing a temporary buffer is optional.
+Providing a temporary buffer is optional for most use cases.
 If provided, it is used to coalesce read requests so that a larger amount of data
 can be read in one IO operation.
 It is also used as a read-ahead buffer for optimizing memory allocation
 sizes when dynamic allocation is used.
+
+> [!NOTE]
+> A temporary buffer of at least 10 bytes (`PB_VARINT_MAX_LENGTH`) is required if
+> custom field callbacks are used with unpacked `varint` fields. If a buffer is
+> not provided, `pb_decode()` will return `"need buffer"` error.
 
 The `max_msglen` is an upper bound for the message size.
 The callback can indicate end-of-stream earlier by its return value.

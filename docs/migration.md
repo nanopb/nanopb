@@ -65,6 +65,20 @@ stream callbacks the only difference is used of `pb_size_t` instead of `size_t` 
 **Required actions:** Update any custom input stream callbacks to follow the specification
 given in `pb_decode.h` comments and [stream callback documentation](reference_pb_decode_h.md#stream-callback).
 
+### Streams require a temporary buffer for varint field callbacks
+
+**Rationale:** Using custom field callbacks with unpacked varint field requires nanopb
+to determine the length of the varint beforehand. Previously a temporary buffer for this
+was allocated on stack. Streams now have an optional temporary buffer, and using it for
+the purpose simplifies code.
+
+**Required actions:** If your code uses custom field callbacks for fields with varint type
+and reads the message data from a custom callback stream, you need to provide a temporary
+buffer of at least 10 bytes to `pb_init_decode_ctx_for_callback`. The API updater script
+does this automatically.
+
+**Error indications:** Error message `"need buffer"` from `pb_decode()`.
+
 ### pb_field_t is now pb_field_iter_t in field callback signature
 
 **Rationale:** Back in 0.4.0, `pb_field_t` was renamed into `pb_field_iter_t` to reflect the
