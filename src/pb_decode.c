@@ -163,20 +163,23 @@ static inline bool pb_has_byte_available(const pb_decode_ctx_t *ctx)
 }
 #endif
 
-#if !PB_NO_STREAM_CALLBACK
 // Fill up cache buffer that is used for accessing callback streams.
 // Attempts to read 'count' bytes into the buffer.
+// On success, 'available' is set to actual number of bytes available in buffer.
 //
 // Returns false if there is error from stream callback.
-static bool checkreturn pb_fill_stream_buffer(pb_decode_ctx_t *ctx, pb_size_t count)
+static bool checkreturn pb_fill_stream_buffer(pb_decode_ctx_t *ctx, pb_size_t count, pb_size_t *available)
 {
-    if (ctx->stream_callback != NULL && ctx->buffer_size > 0)
+    pb_size_t bytes_in_buf = pb_bytes_available(ctx);
+    if (available) *available = bytes_in_buf;
+
+#if !PB_NO_STREAM_CALLBACK
+    if (bytes_in_buf < count && ctx->stream_callback != NULL && ctx->buffer_size > 0)
     {
         // Check how many bytes we can buffer in total and whether
         // we already have enough bytes in the buffer.
         pb_size_t total = (ctx->bytes_left > ctx->buffer_size) ? ctx->buffer_size : ctx->bytes_left;
-        pb_size_t bytes_in_buf = pb_bytes_available(ctx);
-        if (bytes_in_buf >= total || bytes_in_buf >= count)
+        if (bytes_in_buf >= total)
         {
             return true;
         }
@@ -209,11 +212,15 @@ static bool checkreturn pb_fill_stream_buffer(pb_decode_ctx_t *ctx, pb_size_t co
             memmove(newpos, buf, bytes_in_buf);
             ctx->rdpos = newpos;
         }
+
+        if (available) *available = bytes_in_buf + was_read;
     }
+#else
+    PB_UNUSED(count);
+#endif
 
     return true;
 }
-#endif
 
 bool checkreturn pb_read(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count)
 {
@@ -234,10 +241,13 @@ bool checkreturn pb_read(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count)
 
 #if !PB_NO_STREAM_CALLBACK
         // Check how much data is available from cache
-        pb_size_t buf_remain = pb_bytes_available(ctx);
-        if (bufcount > buf_remain)
+        pb_size_t available;
+        if (!pb_fill_stream_buffer(ctx, count, &available))
+            return false;
+
+        if (bufcount > available)
         {
-            bufcount = buf_remain;
+            bufcount = available;
         }
 #endif
     
@@ -464,10 +474,13 @@ static uint_fast8_t pb_decode_uvarint_mem(const pb_byte_t *buf, uint32_t *low, u
 static bool checkreturn pb_decode_varint_internal(pb_decode_ctx_t *ctx, void *dest,
                                                   uint_fast8_t data_size, uint_fast8_t ltype)
 {
-    pb_size_t available = pb_bytes_available(ctx);
+    pb_size_t available;
     uint32_t low;
     uint32_t high = 0;
     bool valid = true;
+
+    if (!pb_fill_stream_buffer(ctx, PB_VARINT_MAX_LENGTH, &available))
+        return false;
 
     if (available > 0 && (*ctx->rdpos & 0x80) == 0)
     {
@@ -477,7 +490,7 @@ static bool checkreturn pb_decode_varint_internal(pb_decode_ctx_t *ctx, void *de
     }
     else
     {
-        // Have to decode full 64 bits and check for overflow
+        // Proceed to decode full 64 bits and check for overflow
         if (available >= PB_VARINT_MAX_LENGTH)
         {
             // Data is available in memory buffer
@@ -488,9 +501,8 @@ static bool checkreturn pb_decode_varint_internal(pb_decode_ctx_t *ctx, void *de
         }
         else
         {
-            // Have to go byte-by-byte to avoid over-reading
+            // Fall back to copying to a temporary buffer
             pb_byte_t tmpbuf[PB_VARINT_MAX_LENGTH];
-
             if (!pb_read_varint_to_mem(ctx, tmpbuf))
                 return false;
 
@@ -591,13 +603,6 @@ bool checkreturn pb_decode_tag(pb_decode_ctx_t *ctx, pb_wire_type_t *wire_type, 
         return true;
     }
 
-#if !PB_NO_STREAM_CALLBACK
-    if (!pb_fill_stream_buffer(ctx, PB_VARINT_MAX_LENGTH))
-    {
-        return false;
-    }
-#endif
-
     // Read rest of the varint
     // Note that the value is shifted by 7 bits because
     // first byte was already processed.
@@ -673,12 +678,7 @@ bool pb_decode_open_substream(pb_decode_ctx_t *ctx, pb_size_t *old_length)
     *old_length = (pb_size_t)(ctx->bytes_left - size);
     ctx->bytes_left = (pb_size_t)size;
 
-#if !PB_NO_STREAM_CALLBACK
-    // We can prefill stream cache now that we know substream length
-    return pb_fill_stream_buffer(ctx, ctx->bytes_left);
-#else
     return true;
-#endif
 }
 
 bool pb_decode_close_substream(pb_decode_ctx_t *ctx, pb_size_t old_length)
@@ -728,15 +728,15 @@ static bool checkreturn open_callback_substream(pb_decode_ctx_t *ctx, pb_wire_ty
         {
             if (ctx->buffer_size < PB_VARINT_MAX_LENGTH)
                 PB_RETURN_ERROR(ctx, "need buffer");
-
-            if (!pb_fill_stream_buffer(ctx, PB_VARINT_MAX_LENGTH))
-                return false;
         }
 #endif
 
         // Read ahead in the stream buffer to find varint length
-        pb_size_t available = pb_bytes_available(ctx);
+        pb_size_t available;
         length = 0;
+
+        if (!pb_fill_stream_buffer(ctx, PB_VARINT_MAX_LENGTH, &available))
+            return false;
 
         do
         {
@@ -952,7 +952,7 @@ static bool expand_and_zero_repeated_field(pb_decode_ctx_t *ctx, pb_field_iter_t
         }
         else
         {
-            PB_OPT_ASSERT(ptr != NULL);
+            PB_OPT_ASSERT(*ptr != NULL);
             field->pData = (char*)*ptr + multiply_size(field->data_size, (*size));
         }
 
@@ -1266,6 +1266,9 @@ static bool checkreturn decode_array(pb_decode_ctx_t *ctx, pb_wire_type_t wire_t
         PB_UNUSED(wire_type);
         PB_RETURN_ERROR(ctx, "no malloc support");
 #else
+        if (!pb_fill_stream_buffer(ctx, ctx->bytes_left, NULL))
+            return false;
+
         // We decode as many consecutive items as there are, to
         // reduce the number of separate allocations.
         remain = get_array_size(ctx, wire_type, field);
