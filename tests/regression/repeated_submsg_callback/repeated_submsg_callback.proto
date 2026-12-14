@@ -1,0 +1,12 @@
+syntax = "proto2";
+
+import "nanopb.proto";
+
+message Item {
+    required uint32 value = 1;
+}
+
+message ItemList {
+    repeated Item items = 1 [(nanopb).max_count = 4, (nanopb).submsg_callback = true];
+    optional uint32 trailer = 2;
+}
