@@ -70,7 +70,7 @@ int main()
         pb_decode_ctx_t stream;
         pb_init_decode_ctx_for_callback(&stream, &stream_callback, NULL, 20, NULL, 0);
 
-        COMMENT("Test pb_read with custom callback");
+        COMMENT("Test pb_read with custom stream callback");
         TEST(pb_read(&stream, buffer, 5))
         TEST(memcmp(buffer, "xxxxx", 5) == 0)
 
@@ -78,7 +78,21 @@ int main()
         TEST(COMPARE_ERRMSG(&stream, "end-of-stream"));
         TEST(stream.bytes_left == 0);
 
+        COMMENT("Test pb_read with custom stream callback + buffer");
+        pb_byte_t stream_buf[10];
+        pb_init_decode_ctx_for_callback(&stream, &stream_callback, NULL, 20, stream_buf, sizeof(stream_buf));
 
+        TEST(pb_read(&stream, buffer, 5))
+        TEST(memcmp(buffer, "xxxxx", 5) == 0)
+
+        TEST(pb_read(&stream, buffer, 15))
+        TEST(memcmp(buffer, "xxxxxxxxxxxxxxx", 15) == 0)
+
+        TEST(!pb_read(&stream, buffer, 1))
+        TEST(COMPARE_ERRMSG(&stream, "end-of-stream"));
+        TEST(stream.bytes_left == 0);
+
+        COMMENT("Test pb_read with IO error from stream callback");
         pb_init_decode_ctx_for_callback(&stream, &stream_callback, NULL, 20, NULL, 0);
         stream.stream_callback_state = (void*)1; /* Simulated error return from callback */
         TEST(!pb_read(&stream, buffer, 5))
@@ -225,8 +239,7 @@ int main()
         TEST((S(&s,"\x00\x00\x00\x00"), pb_decode_fixed32(&s, &d) && d == 0.0f))
         TEST((S(&s,"\x00\x00\xc6\x42"), pb_decode_fixed32(&s, &d) && d == 99.0f))
         TEST((S(&s,"\x4e\x61\x3c\xcb"), pb_decode_fixed32(&s, &d) && d == -12345678.0f))
-        d = -12345678.0f;
-        TEST((S(&s,"\x00"), !pb_decode_fixed32(&s, &d) && d == -12345678.0f))
+        TEST((S(&s,"\x00"), !pb_decode_fixed32(&s, &d)))
     }
 
     if (sizeof(double) == 8)

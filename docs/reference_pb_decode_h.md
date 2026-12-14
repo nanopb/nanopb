@@ -303,19 +303,15 @@ Initializes an encoding context for passing data to a custom callback function.
 | stream_callback      | Custom [stream callback function](#stream-callback)
 | stream_callback_state| Free value that is stored into `ctx->stream_callback_state` or `NULL`
 | max_msglen           | Maximum number of bytes to read before end-of-stream
-| buf                  | Temporary buffer or `NULL`
-| bufsize              | Size of the temporary buffer or `0`
+| buf                  | Temporary buffer
+| bufsize              | Size of the temporary buffer, must be at least 10 bytes
 
-Providing a temporary buffer is optional for most use cases.
-If provided, it is used to coalesce read requests so that a larger amount of data
+Decoding from a callback stream requires a temporary buffer of at least 10 bytes (`PB_VARINT_MAX_LENGTH`).
+The buffer is used to coalesce read requests so that a larger amount of data
 can be read in one IO operation.
 It is also used as a read-ahead buffer for optimizing memory allocation
 sizes when dynamic allocation is used.
-
-> [!NOTE]
-> A temporary buffer of at least 10 bytes (`PB_VARINT_MAX_LENGTH`) is required if
-> custom field callbacks are used with unpacked `varint` fields. If a buffer is
-> not provided, `pb_decode()` will return `"need buffer"` error.
+Basic `pb_read()` works without a buffer, buf `pb_decode()` will return `"need buffer"` error.
 
 The `max_msglen` is an upper bound for the message size.
 The callback can indicate end-of-stream earlier by its return value.
@@ -336,11 +332,14 @@ Read raw data from input stream.
 | ctx                  | Input stream to read from.
 | buf                  | Buffer to store the data to, or `NULL` to discard data without storing it anywhere.
 | count                | Number of bytes to read.
-|*returns*             | True on success, false if `stream->bytes_left` is less than `count` or if an IO error occurs.
+|*returns*             | True on success, false on end of stream or if an IO error occurs.
 
-End of stream is signalled by `stream->bytes_left` being zero after `pb_read()` returns false.
+For memory buffer streams, data is copied from `ctx->rdpos` to the target buffer and the pointer is advanced.
 
-For callback streams, any data in the temporary buffer is returned first, and the stream callback is called for any remaining requested `count`. The `pb_read()` call never puts data into the temporary buffer. The buffer is only filled internally at points where the remaining length of a protobuf element is known.
+For callback streams, any data in the temporary buffer is returned first, and the stream callback is called for any remaining requested `count`. The temporary buffer is automatically refilled if the remaining read would otherwise be short.
+No more than `ctx->bytes_left` are requested from the callback in any situation.
+
+End of stream condition occurs when either `ctx->bytes_left` is less than `count`, or the stream callback returns with less bytes than needed. As many bytes are read to `buf` as were available and `ctx->bytes_left` is set to 0 before returning false.
 
 ### pb_decode_ctx_read_callback_t
 
@@ -367,7 +366,7 @@ You can optionally set `ctx->errmsg` using `PB_SET_ERROR()`.
 Otherwise `pb_read()` will set it to `"io error"`.
 
 The callback can use `stream_callback_state` member variable to store your own data.
-Alternatively you can [extend the structure](concepts.md#extensible-structures) to add your own fields.
+Alternatively you can [extend the ctx structure](concepts.md#extensible-structures) to add your own fields.
 
 The context variables such as `bytes_left` are updated by `pb_read()` after the callback returns.
 When decoding submessages, `bytes_left` will be shorter than the full length of the stream.

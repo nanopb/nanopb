@@ -40,7 +40,7 @@ int main(int argc, const char **argv)
     }
     else
     {
-        init_decode_ctx_for_stdio(&stream, stdin, PB_SIZE_MAX, NULL, 0);
+        init_decode_ctx_for_stdio(&stream, stdin, PB_SIZE_MAX, buffer, PB_VARINT_MAX_LENGTH);
     }
 
     if (!check_message(&stream))

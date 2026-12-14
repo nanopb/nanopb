@@ -36,7 +36,8 @@ static void print_editionmsg(const EditionMessage *msg)
 int main()
 {
     pb_decode_ctx_t stream;
-    init_decode_ctx_for_stdio(&stream, stdin, PB_SIZE_MAX, NULL, 0);
+    pb_byte_t stream_buf[10];
+    init_decode_ctx_for_stdio(&stream, stdin, PB_SIZE_MAX, stream_buf, sizeof(stream_buf));
 
     /* Decode and print out the stuff */
     EditionMessage msg = EditionMessage_init_zero;

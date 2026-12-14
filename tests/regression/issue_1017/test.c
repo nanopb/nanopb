@@ -51,7 +51,8 @@ int main()
     {
         TestMessage msg = TestMessage_init_zero;
         pb_decode_ctx_t stream;
-        pb_init_decode_ctx_for_callback(&stream, &stream_callback, 0, PB_SIZE_MAX, NULL, 0);
+        pb_byte_t stream_buf[10];
+        pb_init_decode_ctx_for_callback(&stream, &stream_callback, 0, PB_SIZE_MAX, stream_buf, sizeof(stream_buf));
         TEST(pb_decode(&stream, TestMessage_fields, &msg));
         TEST(msg.foo == 0x1);
 

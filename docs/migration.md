@@ -55,29 +55,20 @@ were given varying `stream` pointers when substreams were processed.
 For initializing `pb_decode_ctx_t` and `pb_encode_ctx_t`, use the new function such as
 `pb_init_encode_ctx_for_callback()`.
 
-### Stream callback function signature changed
+### Changes to stream callbacks for decoding
 
 **Rationale:** Previously input stream callback only reported success/failure, and the
-reporting of end-of-stream condition was complicated. Now input stream callback returns
-the number of bytes successfully read, which simplifies EOF handling. For output
-stream callbacks the only difference is used of `pb_size_t` instead of `size_t` in argument.
+reporting of end-of-stream condition was complicated. Multiple 1-byte read operations
+also slowed down decoding.
+
+**Changes:** Input stream callbacks now return the number of bytes successfully read.
+Streams require a temporary buffer that set in `pb_init_decode_ctx_for_callback()` and is
+used for buffering the read requests.
 
 **Required actions:** Update any custom input stream callbacks to follow the specification
 given in `pb_decode.h` comments and [stream callback documentation](reference_pb_decode_h.md#stream-callback).
-
-### Streams require a temporary buffer for varint field callbacks
-
-**Rationale:** Using custom field callbacks with unpacked varint field requires nanopb
-to determine the length of the varint beforehand. Previously a temporary buffer for this
-was allocated on stack. Streams now have an optional temporary buffer, and using it for
-the purpose simplifies code.
-
-**Required actions:** If your code uses custom field callbacks for fields with varint type
-and reads the message data from a custom callback stream, you need to provide a temporary
-buffer of at least 10 bytes to `pb_init_decode_ctx_for_callback`. The API updater script
-does this automatically.
-
-**Error indications:** Error message `"need buffer"` from `pb_decode()`.
+The API updater script does part of the changes but is unable to change the return value
+of the callback function automatically.
 
 ### pb_field_t is now pb_field_iter_t in field callback signature
 

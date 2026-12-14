@@ -237,7 +237,8 @@ void pb_init_decode_ctx_for_callback(pb_decode_ctx_t *ctx,
 /* Function to read from the stream associated with decode context.
  * You can use this if you need to read some custom header data, or to
  * read data in field callbacks. It returns true when 'count' bytes were
- * successfully read, and false on errors or EOF.
+ * successfully read, and false on errors or EOF. On EOF, as many bytes
+ * are read from ctx to buf as were available and ctx->bytes_left is set to 0.
  */
 bool pb_read(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count);
 

@@ -25,17 +25,6 @@ static pb_size_t stream_callback(pb_decode_ctx_t *stream, pb_byte_t *buf, pb_siz
     return count;
 }
 
-static pb_decode_ctx_t callback_stream(stream_state_t *state, const pb_byte_t *data, size_t size)
-{
-    pb_decode_ctx_t stream;
-    pb_init_decode_ctx_for_callback(&stream, &stream_callback, state, PB_SIZE_MAX, NULL, 0);
-
-    state->data = data;
-    state->size = size;
-    state->position = 0;
-    return stream;
-}
-
 int main(void)
 {
     int status = 0;
@@ -45,6 +34,7 @@ int main(void)
     static const pb_byte_t complete_message[] = {0x08, 0x01};
     stream_state_t state;
     pb_decode_ctx_t stream;
+    pb_byte_t stream_buf[10];
     TestMessage msg;
     SubMessage submsg;
 
@@ -54,22 +44,34 @@ int main(void)
     TEST(!pb_decode(&stream, TestMessage_fields, &msg));
 
     msg = (TestMessage)TestMessage_init_zero;
-    stream = callback_stream(&state, truncated_submessage, sizeof(truncated_submessage));
+    pb_init_decode_ctx_for_callback(&stream, &stream_callback, &state, PB_SIZE_MAX, stream_buf, sizeof(stream_buf));
+    state.data = truncated_submessage;
+    state.size = sizeof(truncated_submessage);
+    state.position = 0;
     TEST(!pb_decode(&stream, TestMessage_fields, &msg));
 
     COMMENT("Callback streams reject a truncated delimited message");
     submsg = (SubMessage)SubMessage_init_zero;
-    stream = callback_stream(&state, truncated_delimited, sizeof(truncated_delimited));
+    pb_init_decode_ctx_for_callback(&stream, &stream_callback, &state, PB_SIZE_MAX, stream_buf, sizeof(stream_buf));
+    state.data = truncated_delimited;
+    state.size = sizeof(truncated_delimited);
+    state.position = 0;
     stream.flags |= PB_DECODE_CTX_FLAG_DELIMITED;
     TEST(!pb_decode(&stream, SubMessage_fields, &submsg));
 
     COMMENT("Callback streams distinguish a truncated tag from clean EOF");
     submsg = (SubMessage)SubMessage_init_zero;
-    stream = callback_stream(&state, truncated_tag, sizeof(truncated_tag));
+    pb_init_decode_ctx_for_callback(&stream, &stream_callback, &state, PB_SIZE_MAX, stream_buf, sizeof(stream_buf));
+    state.data = truncated_tag;
+    state.size = sizeof(truncated_tag);
+    state.position = 0;
     TEST(!pb_decode(&stream, SubMessage_fields, &submsg));
 
     submsg = (SubMessage)SubMessage_init_zero;
-    stream = callback_stream(&state, complete_message, sizeof(complete_message));
+    pb_init_decode_ctx_for_callback(&stream, &stream_callback, &state, PB_SIZE_MAX, stream_buf, sizeof(stream_buf));
+    state.data = complete_message;
+    state.size = sizeof(complete_message);
+    state.position = 0;
     TEST(pb_decode(&stream, SubMessage_fields, &submsg));
     TEST(submsg.a == 1);
 

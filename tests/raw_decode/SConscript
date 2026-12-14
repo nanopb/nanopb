@@ -8,5 +8,9 @@ env.SkipTestIfFlag('PB_NO_STREAM_CALLBACK')
 
 dec = env.Program(["raw_decode.c", env['NANOPB_DECODER_OBJS']])
 
-env.RunTest([dec, "$BUILD/alltypes/encode_alltypes.output"])
+# Test decoding in streaming mode
+env.RunTest("decode_stream.output", [dec, "$BUILD/alltypes/encode_alltypes.output"])
 
+# Test decoding from memory buffer
+env.RunTest("decode_membuf.output", [dec, "$BUILD/alltypes/encode_alltypes.output"], ARGS = ['1'])
+env.Compare(["decode_membuf.output", "decode_stream.output"])

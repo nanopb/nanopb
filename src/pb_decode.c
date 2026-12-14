@@ -128,6 +128,11 @@ PB_STATIC_ASSERT(PB_WALK_STACK_SIZE > PB_DECODE_STACKFRAME_SIZE, PB_WALK_STACK_S
  * pb_istream_t implementation *
  *******************************/
 
+static inline pb_size_t limit_size(pb_size_t size, pb_size_t max_size)
+{
+    return (size <= max_size) ? size : max_size;
+}
+
 // Return how many bytes are available at rdpos
 static inline pb_size_t pb_bytes_available(const pb_decode_ctx_t *ctx)
 {
@@ -178,7 +183,7 @@ static bool checkreturn pb_fill_stream_buffer(pb_decode_ctx_t *ctx, pb_size_t co
     {
         // Check how many bytes we can buffer in total and whether
         // we already have enough bytes in the buffer.
-        pb_size_t total = (ctx->bytes_left > ctx->buffer_size) ? ctx->buffer_size : ctx->bytes_left;
+        pb_size_t total = limit_size(ctx->bytes_left, ctx->buffer_size);
         if (bytes_in_buf >= total)
         {
             return true;
@@ -224,31 +229,13 @@ static bool checkreturn pb_fill_stream_buffer(pb_decode_ctx_t *ctx, pb_size_t co
 
 bool checkreturn pb_read(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count)
 {
-    if (count == 0)
-        return true;
-
-    if (ctx->bytes_left < count)
-    {
-        ctx->bytes_left = 0;
-        PB_RETURN_ERROR(ctx, "end-of-stream");
-    }
-
+    // Check how much data is available from memory directly
     pb_size_t bufcount = 0;
-    
-    if (ctx->rdpos)
+    if (ctx->rdpos != NULL)
     {
-        bufcount = count;
-
-#if !PB_NO_STREAM_CALLBACK
-        // Check how much data is available from cache
         pb_size_t available = pb_bytes_available(ctx);
+        bufcount = limit_size(count, available);
 
-        if (bufcount > available)
-        {
-            bufcount = available;
-        }
-#endif
-    
         if (buf != NULL)
         {
             memcpy(buf, ctx->rdpos, bufcount);
@@ -257,76 +244,91 @@ bool checkreturn pb_read(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count)
         ctx->rdpos += bufcount;
         ctx->bytes_left -= bufcount;
     }
+    
+    pb_size_t remain = count - bufcount;
+    if (remain == 0)
+    {
+        return true;
+    }
 
 #if !PB_NO_STREAM_CALLBACK
-    if (ctx->stream_callback != NULL && bufcount < count)
+    if (ctx->stream_callback != NULL && ctx->bytes_left > 0)
     {
-        // Read rest of the data directly from callback
-        pb_size_t remain = count - bufcount;
-        pb_size_t new_bytes_left = ctx->bytes_left - remain;
+        bool eof = false;
         ctx->rdpos = NULL;
 
-        // Result value from callback for error handling
-        bool fail = false;
-        bool eof = false;
+        if (remain > ctx->bytes_left)
+        {
+            // The read will hit the stream bytes->left limit, but we must
+            // still read out what is available from the callback. This keeps
+            // the stream in consistent state.
+            eof = true;
+            remain = ctx->bytes_left;
+        }
 
         if (buf == NULL)
         {
-            // Bytes should be discarded, but we need to provide the callback
-            // a buffer. Fields being ignored is a rare enough case that it is
-            // better handled here than in the callback implementation.
-            pb_byte_t tmpbuf[16];
-            pb_byte_t *dest = tmpbuf;
-            pb_size_t dest_size = sizeof(tmpbuf);
-
-            if (ctx->buffer_size > dest_size)
-            {
-                // Use the stream buffer for the dummy storage if it is larger
-                dest = ctx->buffer;
-                dest_size = ctx->buffer_size;
-            }
-
             do
             {
-                pb_size_t to_read = (remain < dest_size) ? remain : dest_size;
-                pb_size_t was_read = ctx->stream_callback(ctx, dest, to_read);
+                pb_size_t to_read = limit_size(remain, ctx->buffer_size);
+                pb_size_t was_read = ctx->stream_callback(ctx, ctx->buffer, to_read);
 
                 if (was_read != to_read)
                 {
-                    eof = (was_read < to_read);
-                    fail = true;
-                    break;
+                    if (was_read > to_read)
+                    {
+                        PB_RETURN_ERROR(ctx, "io error");
+                    }
+                    else
+                    {
+                        eof = true;
+                        break;
+                    }
                 }
 
-                remain -= to_read;
+                remain -= was_read;
+                ctx->bytes_left -= was_read;
             } while (remain > 0);
         }
-        else if (remain < (ctx->buffer_size >> 1))
+        else if (remain <= (limit_size(ctx->buffer_size, ctx->bytes_left) >> 1))
         {
             // Make a larger read to both refill the stream buffer and satisfy the request
             // This is a tradeoff between less IO operations vs. needing a memcpy.
-            pb_size_t to_read = (ctx->bytes_left < ctx->buffer_size) ? ctx->bytes_left : ctx->buffer_size;
+            pb_size_t to_read = limit_size(ctx->buffer_size, ctx->bytes_left);
             pb_byte_t *ctxbuf = ctx->buffer + ctx->buffer_size - to_read;
             pb_size_t was_read = ctx->stream_callback(ctx, ctxbuf, to_read);
 
-            if (was_read != to_read)
+            if (was_read == to_read)
             {
-                if (was_read < to_read && was_read >= remain)
-                {
-                    // EOF during buffer fill, but this read was successful
-                    new_bytes_left = was_read - remain;
-                }
-                else
-                {
-                    eof = (was_read < to_read);
-                    fail = true;
-                }
-            }
-
-            if (!fail)
-            {
+                // Buffer fully filled
                 memcpy(buf + bufcount, ctxbuf, remain);
                 ctx->rdpos = ctxbuf + remain;
+                ctx->bytes_left -= remain;
+            }
+            else if (was_read < to_read)
+            {
+                // EOF during buffer fill, handle as much as we got.
+                // If we got the full request done, no need to report error yet.
+                if (was_read < remain)
+                {
+                    eof = true;
+                    remain = was_read;
+                }
+
+                memcpy(buf + bufcount, ctxbuf, remain);
+
+                ctx->bytes_left = was_read - remain;
+                if (ctx->bytes_left)
+                {
+                    // Align remainder to the end of the buffer
+                    pb_byte_t *ctxbuf2 = ctx->buffer + ctx->buffer_size - ctx->bytes_left;
+                    ctx->rdpos = ctxbuf2;
+                    memmove(ctxbuf2, ctxbuf + remain, ctx->bytes_left);
+                }
+            }
+            else
+            {
+                PB_RETURN_ERROR(ctx, "io error");
             }
         }
         else
@@ -334,19 +336,13 @@ bool checkreturn pb_read(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count)
             // Do the large read directly to destination buffer
             pb_size_t to_read = remain;
             pb_size_t was_read = ctx->stream_callback(ctx, buf + bufcount, to_read);
-            if (was_read != to_read)
+            if (was_read == to_read)
             {
-                eof = (was_read < to_read);
-                fail = true;
+                ctx->bytes_left -= remain;
             }
-        }
-
-        if (fail)
-        {
-            if (eof)
+            else if (was_read < to_read)
             {
-                ctx->bytes_left = 0;
-                PB_RETURN_ERROR(ctx, "end-of-stream");
+                eof = true;
             }
             else
             {
@@ -354,11 +350,15 @@ bool checkreturn pb_read(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count)
             }
         }
 
-        ctx->bytes_left = new_bytes_left;
+        if (!eof)
+        {
+            return true;
+        }
     }
 #endif
 
-    return true;
+    ctx->bytes_left = 0;
+    PB_RETURN_ERROR(ctx, "end-of-stream");
 }
 
 // Read a single byte from input stream.
@@ -402,29 +402,6 @@ static bool checkreturn pb_readbyte(pb_decode_ctx_t *ctx, pb_byte_t *buf, bool *
     return true;
 }
 
-// Read a complete varint into memory buffer byte-by-byte.
-// This avoids reading more than strictly the varint.
-// Buf must be at least PB_VARINT_MAX_LENGTH long.
-// On success, it contains a varint that ends with byte with top bit unset.
-// If varint is not terminated, end-of-stream occurs or io error occurs, this returns false.
-static bool checkreturn pb_read_varint_to_mem(pb_decode_ctx_t *ctx, pb_byte_t *buf)
-{
-    bool eof = false;
-    uint_fast8_t i;
-    for (i = 0; i < PB_VARINT_MAX_LENGTH; i++)
-    {
-        if (!pb_readbyte(ctx, &buf[i], &eof))
-        {
-            PB_RETURN_ERROR(ctx, eof ? "end-of-stream" : "io error");
-        }
-
-        if ((buf[i] & 0x80) == 0)
-            return true;
-    }
-
-    PB_RETURN_ERROR(ctx, "varint overflow");
-}
-
 void pb_init_decode_ctx_for_buffer(pb_decode_ctx_t *ctx, const pb_byte_t *buf, pb_size_t msglen)
 {
     memset(ctx, 0, sizeof(pb_decode_ctx_t));
@@ -463,28 +440,25 @@ static inline size_t multiply_size(pb_size_t data_size, pb_size_t count)
     return (size_t)data_size * (size_t)count;
 }
 
-// Decode an unsigned varint from memory buffer.
-// Buffer should be at least 10 bytes long.
-// Returns number of bytes read, or 0 on failure.
-static uint_fast8_t pb_decode_uvarint_mem(const pb_byte_t *buf, uint32_t *low, uint32_t *high)
+// Decode a 32-bit unsigned varint that is already in ctx->rdpos buffer.
+static bool pb_decode_uvarint_from_buffer(pb_decode_ctx_t *ctx, pb_size_t available, uint32_t *low, uint32_t *high)
 {
-    uint_fast8_t len;
     uint_fast8_t bitpos = 0;
+    uint_fast8_t len = 0;
     uint32_t result = 0;
     uint32_t *dest = low;
     *high = 0;
 
-    pb_byte_t byte;
-    for (len = 1; len < PB_VARINT_MAX_LENGTH; len++)
+    while (len < available)
     {
-        byte = *buf++;
+        pb_byte_t byte = ctx->rdpos[len++];
 
         if (bitpos <= 24)
         {
             result |= (uint32_t)(byte & 0x7F) << bitpos;
             bitpos = (uint_fast8_t)(bitpos + 7);
         }
-        else
+        else if (bitpos == 7 * 4)
         {
             // Fifth byte straddles low and high part
             result |= ((uint32_t)(byte & 0x0F) << 28);
@@ -493,23 +467,25 @@ static uint_fast8_t pb_decode_uvarint_mem(const pb_byte_t *buf, uint32_t *low, u
             result = (pb_byte_t)((byte & 0x7F) >> 4);
             bitpos = 3;
         }
+        else
+        {
+            // Tenth byte has only one significant bit
+            if ((byte & 0xFE) != 0)
+                PB_RETURN_ERROR(ctx, "varint overflow");
+
+            result |= ((uint32_t)byte << 31);
+        }
 
         if ((byte & 0x80) == 0)
         {
-            break;
+            *dest = result;
+            ctx->rdpos += len;
+            ctx->bytes_left -= len;
+            return true;
         }
     }
 
-    if (len >= PB_VARINT_MAX_LENGTH)
-    {
-        // Tenth byte has only one significant bit
-        byte = *buf++;
-        if ((byte & 0xFE) != 0) return 0; // Overrun
-        result |= ((uint32_t)byte << 31);
-    }
-
-    *dest = result;
-    return len;
+    PB_RETURN_ERROR(ctx, "end-of-stream");
 }
 
 // Decode any length and sign type of a varint, checking for overflow.
@@ -536,23 +512,8 @@ static bool checkreturn pb_decode_varint_internal(pb_decode_ctx_t *ctx, void *de
     else
     {
         // Proceed to decode full 64 bits and check for overflow
-        if (available >= PB_VARINT_MAX_LENGTH)
-        {
-            // Data is available in memory buffer
-            uint_fast8_t len = pb_decode_uvarint_mem(ctx->rdpos, &low, &high);
-            ctx->rdpos += len;
-            ctx->bytes_left -= (pb_size_t)len;
-            valid = (len != 0);
-        }
-        else
-        {
-            // Fall back to copying to a temporary buffer
-            pb_byte_t tmpbuf[PB_VARINT_MAX_LENGTH];
-            if (!pb_read_varint_to_mem(ctx, tmpbuf))
-                return false;
-
-            valid = (pb_decode_uvarint_mem(tmpbuf, &low, &high) != 0);
-        }
+        if (!pb_decode_uvarint_from_buffer(ctx, available, &low, &high))
+            return false;
 
         if (data_size <= sizeof(uint32_t))
         {
@@ -648,22 +609,27 @@ bool checkreturn pb_decode_tag(pb_decode_ctx_t *ctx, pb_wire_type_t *wire_type, 
         return true;
     }
 
+    pb_size_t available;
+    if (!pb_fill_stream_buffer(ctx, PB_VARINT_MAX_LENGTH, &available))
+        return false;
+
     // Read rest of the varint
     // Note that the value is shifted by 7 bits because
     // first byte was already processed.
-    uint32_t temp;
-    if (!pb_decode_varint_internal(ctx, &temp, sizeof(uint32_t), PB_LTYPE_UVARINT))
+    uint32_t low;
+    uint32_t high;
+    if (!pb_decode_uvarint_from_buffer(ctx, available, &low, &high))
     {
         return false;
     }
 
     // The rest of the varint should have at most 25 bits
-    if ((temp >> 25) != 0)
+    if ((low >> 25) != 0 || high != 0)
     {
         PB_RETURN_ERROR(ctx, "varint overflow");
     }
 
-    pb_tag_t tagval = (pb_tag_t)(temp << 4);
+    pb_tag_t tagval = (pb_tag_t)(low << 4);
     *tag |= tagval;
     
 #if PB_NO_LARGEMSG
@@ -672,7 +638,7 @@ bool checkreturn pb_decode_tag(pb_decode_ctx_t *ctx, pb_wire_type_t *wire_type, 
     // after truncation to 16-bit pb_tag_t. A tag of 65535
     // can never occur in in a small message, so this
     // will cause the field data to be skipped.
-    if (tagval != (temp << 4))
+    if (tagval != (low << 4))
     {
         *tag = 65535;
     }
@@ -690,8 +656,12 @@ bool checkreturn pb_skip_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type)
 
         case PB_WT_VARINT:
         {
-            pb_byte_t tmpbuf[PB_VARINT_MAX_LENGTH];
-            return pb_read_varint_to_mem(ctx, tmpbuf);
+            // This uses the low-level parse routine because we must be able
+            // to skip 64-bit varints even with PB_WITHOUT_64BIT build.
+            pb_size_t available;
+            uint32_t low, high;
+            return  pb_fill_stream_buffer(ctx, PB_VARINT_MAX_LENGTH, &available) &&
+                    pb_decode_uvarint_from_buffer(ctx, available, &low, &high);
         }
 
         case PB_WT_STRING:
@@ -768,14 +738,6 @@ static bool checkreturn open_callback_substream(pb_decode_ctx_t *ctx, pb_wire_ty
     }
     else if (wire_type == PB_WT_VARINT)
     {
-#if !PB_NO_STREAM_CALLBACK
-        if (ctx->stream_callback != NULL)
-        {
-            if (ctx->buffer_size < PB_VARINT_MAX_LENGTH)
-                PB_RETURN_ERROR(ctx, "need buffer");
-        }
-#endif
-
         // Read ahead in the stream buffer to find varint length
         pb_size_t available;
         length = 0;
@@ -2117,6 +2079,14 @@ static bool checkreturn pb_decode_walk_begin(pb_decode_ctx_t *ctx, const pb_msgd
         }
 #endif
     }
+
+#if !PB_NO_STREAM_CALLBACK
+    if (ctx->stream_callback != NULL)
+    {
+        if (ctx->buffer_size < PB_VARINT_MAX_LENGTH)
+            PB_RETURN_ERROR(ctx, "need buffer");
+    }
+#endif
 
     /* Decode the message */
     (void)pb_walk_init(&state, msgdesc, dest_struct, PB_WALK_CB(pb_decode_walk_cb));

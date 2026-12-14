@@ -22,7 +22,10 @@ pb_size_t read_callback(pb_decode_ctx_t *stream, uint8_t *buf, pb_size_t count)
     for (pb_size_t i = 0; i < count; i++)
     {
         if (state->fail_after == 0)
-            PB_RETURN_ERROR(stream, "simulated");
+        {
+            PB_SET_ERROR(stream, "simulated");
+            return PB_READ_ERROR;
+        }
         state->fail_after--;
         *buf++ = *state->buffer++;
     }
@@ -58,7 +61,7 @@ int main()
     {
         bool status;
         pb_decode_ctx_t stream;
-        pb_init_decode_ctx_for_callback(&stream, &read_callback, NULL, PB_SIZE_MAX, NULL, 0);
+        pb_byte_t stream_buf[10];
         faulty_stream_t fs;
         size_t i;
 
@@ -68,8 +71,7 @@ int main()
         
         for (i = 0; i < msglen; i++)
         {
-            stream.bytes_left = msglen;
-            stream.stream_callback_state = &fs;
+            pb_init_decode_ctx_for_callback(&stream, &read_callback, &fs, msglen, stream_buf, sizeof(stream_buf));
             fs.buffer = buffer;
             fs.fail_after = i;
 
@@ -90,8 +92,7 @@ int main()
             }
         }
         
-        stream.bytes_left = msglen;
-        stream.stream_callback_state = &fs;
+        pb_init_decode_ctx_for_callback(&stream, &read_callback, &fs, msglen, stream_buf, sizeof(stream_buf));
         fs.buffer = buffer;
         fs.fail_after = msglen;
         status = pb_decode(&stream, AllTypes_fields, &msg);
