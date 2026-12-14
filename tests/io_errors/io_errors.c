@@ -64,16 +64,16 @@ int main()
         pb_byte_t stream_buf[10];
         faulty_stream_t fs;
         size_t i;
-
-#if PB_NO_DEFAULT_ALLOCATOR && !PB_NO_MALLOC
-        stream.allocator = malloc_wrappers_allocator;
-#endif
         
         for (i = 0; i < msglen; i++)
         {
             pb_init_decode_ctx_for_callback(&stream, &read_callback, &fs, msglen, stream_buf, sizeof(stream_buf));
             fs.buffer = buffer;
             fs.fail_after = i;
+
+#if PB_NO_DEFAULT_ALLOCATOR && !PB_NO_MALLOC
+            stream.allocator = malloc_wrappers_allocator;
+#endif
 
             status = pb_decode(&stream, AllTypes_fields, &msg);
             if (status != false)
@@ -95,6 +95,11 @@ int main()
         pb_init_decode_ctx_for_callback(&stream, &read_callback, &fs, msglen, stream_buf, sizeof(stream_buf));
         fs.buffer = buffer;
         fs.fail_after = msglen;
+
+#if PB_NO_DEFAULT_ALLOCATOR && !PB_NO_MALLOC
+        stream.allocator = malloc_wrappers_allocator;
+#endif
+
         status = pb_decode(&stream, AllTypes_fields, &msg);
         
         if (!status)
