@@ -2392,6 +2392,10 @@ class ProtoFile:
                 if field.ctype == 'double':
                     has_double = True
 
+        for ext in self.extensions:
+            if not ext.skip and ext.ctype == 'double':
+                has_double = True
+
         if has_double:
             yield '\n'
             yield '#ifndef PB_CONVERT_DOUBLE_FLOAT\n'
