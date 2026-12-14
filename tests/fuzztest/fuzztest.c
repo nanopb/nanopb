@@ -7,9 +7,9 @@
  * - LLVM libFuzzer target, taking input as a function argument.
  */
 
-#include <pb_decode.h>
-#include <pb_encode.h>
-#include <pb_common.h>
+#include <nanopb/pb_decode.h>
+#include <nanopb/pb_encode.h>
+#include <nanopb/pb_common.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +32,7 @@
 #ifndef FUZZTEST_MAX_STANDALONE_BUFSIZE
 #define FUZZTEST_MAX_STANDALONE_BUFSIZE 16384
 #endif
+
 static size_t g_bufsize = FUZZTEST_BUFSIZE;
 
 /* Focusing on a single test case at a time improves fuzzing performance.
@@ -44,8 +45,12 @@ static size_t g_bufsize = FUZZTEST_BUFSIZE;
     !defined(FUZZTEST_IO_ERRORS)
 #define FUZZTEST_PROTO2_STATIC
 #define FUZZTEST_PROTO3_STATIC
+
+#if !PB_NO_MALLOC && !PB_NO_DEFAULT_ALLOCATOR
 #define FUZZTEST_PROTO2_POINTER
 #define FUZZTEST_PROTO3_POINTER
+#endif
+
 #define FUZZTEST_IO_ERRORS
 #endif
 
@@ -63,10 +68,11 @@ static uint32_t xor32_checksum(const void *data, size_t len)
     return checksum;
 }
 
-static bool do_decode(const uint8_t *buffer, size_t msglen, size_t structsize, const pb_msgdesc_t *msgtype, unsigned flags, bool assert_success)
+static bool do_decode(const uint8_t *buffer, size_t msglen, size_t structsize,
+    const pb_msgdesc_t *msgtype, pb_decode_ctx_flags_t flags, bool assert_success)
 {
     bool status;
-    pb_istream_t stream;
+    pb_decode_ctx_t stream;
     size_t initial_alloc_count = get_alloc_count();
     uint8_t *buf2 = malloc_with_check(g_bufsize); /* This is just to match the amount of memory allocations in do_roundtrips(). */
     void *msg = malloc_with_check(structsize);
@@ -88,8 +94,9 @@ static bool do_decode(const uint8_t *buffer, size_t msglen, size_t structsize, c
         ((alltypes_pointer_AllTypes*)msg)->extensions = &ext;
     }
 
-    stream = pb_istream_from_buffer(buffer, msglen);
-    status = pb_decode_ex(&stream, msgtype, msg, flags);
+    pb_init_decode_ctx_for_buffer(&stream, buffer, msglen);
+    stream.flags |= flags;
+    status = pb_decode_s(&stream, msgtype, msg, structsize);
 
     if (status)
     {
@@ -105,7 +112,7 @@ static bool do_decode(const uint8_t *buffer, size_t msglen, size_t structsize, c
     if (status)
     {
         /* On error return, pb_release() should be called automatically. */
-        pb_release(msgtype, msg);
+        pb_release_s(&stream, msgtype, msg, structsize);
     }
 
     free_with_check(msg);
@@ -115,8 +122,12 @@ static bool do_decode(const uint8_t *buffer, size_t msglen, size_t structsize, c
     return status;
 }
 
-static bool do_stream_decode(const uint8_t *buffer, size_t msglen, size_t fail_after, size_t structsize, const pb_msgdesc_t *msgtype, unsigned flags, bool assert_success)
+static bool do_stream_decode(const uint8_t *buffer, size_t msglen, size_t fail_after, size_t structsize,
+    const pb_msgdesc_t *msgtype, pb_decode_ctx_flags_t flags, bool assert_success)
 {
+#if PB_NO_STREAM_CALLBACK
+    return true;
+#else
     bool status;
     flakystream_t stream;
     size_t initial_alloc_count = get_alloc_count();
@@ -124,8 +135,11 @@ static bool do_stream_decode(const uint8_t *buffer, size_t msglen, size_t fail_a
     assert(msg);
 
     memset(msg, 0, structsize);
-    flakystream_init(&stream, buffer, msglen, fail_after);
-    status = pb_decode_ex(&stream.stream, msgtype, msg, flags);
+
+    uint8_t tmpbuf[27];
+    flakystream_init(&stream, buffer, msglen, fail_after, tmpbuf, sizeof(tmpbuf));
+    stream.stream.flags |= flags;
+    status = pb_decode_s(&stream.stream, msgtype, msg, structsize);
 
     if (status)
     {
@@ -141,18 +155,19 @@ static bool do_stream_decode(const uint8_t *buffer, size_t msglen, size_t fail_a
     if (status)
     {
         /* On error return, pb_release() should be called automatically. */
-        pb_release(msgtype, msg);
+        pb_release_s(&stream.stream, msgtype, msg, structsize);
     }
 
     free_with_check(msg);
     assert(get_alloc_count() == initial_alloc_count);
 
     return status;
+#endif
 }
 
 static int g_sentinel;
 
-static bool field_callback(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool field_callback(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     assert(stream);
     assert(field);
@@ -160,7 +175,7 @@ static bool field_callback(pb_istream_t *stream, const pb_field_t *field, void *
     return pb_read(stream, NULL, stream->bytes_left);
 }
 
-static bool submsg_callback(pb_istream_t *stream, const pb_field_t *field, void **arg)
+static bool submsg_callback(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
 {
     assert(stream);
     assert(field);
@@ -168,16 +183,17 @@ static bool submsg_callback(pb_istream_t *stream, const pb_field_t *field, void 
     return true;
 }
 
-bool do_callback_decode(const uint8_t *buffer, size_t msglen, bool assert_success)
+bool do_callback_decode(const uint8_t *buffer, size_t msglen, pb_decode_ctx_flags_t flags, bool assert_success)
 {
     bool status;
-    pb_istream_t stream;
+    pb_decode_ctx_t stream;
     size_t initial_alloc_count = get_alloc_count();
     alltypes_callback_AllTypes *msg = malloc_with_check(sizeof(alltypes_callback_AllTypes));
     assert(msg);
 
     memset(msg, 0, sizeof(alltypes_callback_AllTypes));
-    stream = pb_istream_from_buffer(buffer, msglen);
+    pb_init_decode_ctx_for_buffer(&stream, buffer, msglen);
+    stream.flags |= flags;
 
     msg->rep_int32.funcs.decode = &field_callback;
     msg->rep_int32.arg = &g_sentinel;
@@ -198,7 +214,7 @@ bool do_callback_decode(const uint8_t *buffer, size_t msglen, bool assert_succes
         assert(status);
     }
 
-    pb_release(alltypes_callback_AllTypes_fields, msg);
+    pb_release(&stream, alltypes_callback_AllTypes_fields, msg);
     free_with_check(msg);
     assert(get_alloc_count() == initial_alloc_count);
 
@@ -206,7 +222,9 @@ bool do_callback_decode(const uint8_t *buffer, size_t msglen, bool assert_succes
 }
 
 /* Do a decode -> encode -> decode -> encode roundtrip */
-void do_roundtrip(const uint8_t *buffer, size_t msglen, size_t structsize, const pb_msgdesc_t *msgtype)
+void do_roundtrip(const uint8_t *buffer, size_t msglen, size_t structsize,
+    const pb_msgdesc_t *msgtype,
+    pb_decode_ctx_flags_t dec_flags, pb_encode_ctx_flags_t enc_flags)
 {
     bool status;
     uint32_t checksum2, checksum3;
@@ -237,10 +255,12 @@ void do_roundtrip(const uint8_t *buffer, size_t msglen, size_t structsize, const
      * This will bring it into canonical format.
      */
     {
-        pb_istream_t stream = pb_istream_from_buffer(buffer, msglen);
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, buffer, msglen);
+        stream.flags |= dec_flags;
         memset(msg, 0, structsize);
         if (ext_field) *ext_field = &ext;
-        status = pb_decode(&stream, msgtype, msg);
+        status = pb_decode_s(&stream, msgtype, msg, structsize);
         if (!status) fprintf(stderr, "pb_decode: %s\n", PB_GET_ERROR(&stream));
         assert(status);
 
@@ -248,12 +268,22 @@ void do_roundtrip(const uint8_t *buffer, size_t msglen, size_t structsize, const
     }
     
     {
-        pb_ostream_t stream = pb_ostream_from_buffer(buf2, g_bufsize);
-        status = pb_encode(&stream, msgtype, msg);
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_for_buffer(&stream, buf2, g_bufsize);
+        stream.flags |= enc_flags;
+        status = pb_encode_s(&stream, msgtype, msg, structsize);
 
-        /* Some messages expand when re-encoding and might no longer fit
-         * in the buffer. */
-        if (!status && strcmp(PB_GET_ERROR(&stream), "stream full") != 0)
+#if !PB_NO_ERRMSG
+        // Some messages expand when re-encoding and might no longer fit
+        // in the buffer.
+        bool stream_full = (strcmp(PB_GET_ERROR(&stream), "stream full") == 0);
+#else
+        // We can't accurately know the error cause for testing when errmsg
+        // is disabled.
+        bool stream_full = (!status && stream.bytes_written > msglen);
+#endif
+
+        if (!status && !stream_full)
         {
             fprintf(stderr, "pb_encode: %s\n", PB_GET_ERROR(&stream));
             assert(status);
@@ -263,15 +293,17 @@ void do_roundtrip(const uint8_t *buffer, size_t msglen, size_t structsize, const
         checksum2 = xor32_checksum(buf2, msglen2);
     }
     
-    pb_release(msgtype, msg);
+    pb_release_s(NULL, msgtype, msg, structsize);
 
     /* Then decode from canonical format and re-encode. Result should remain the same. */
     if (status)
     {
-        pb_istream_t stream = pb_istream_from_buffer(buf2, msglen2);
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, buf2, msglen2);
+        stream.flags |= dec_flags;
         memset(msg, 0, structsize);
         if (ext_field) *ext_field = &ext;
-        status = pb_decode(&stream, msgtype, msg);
+        status = pb_decode_s(&stream, msgtype, msg, structsize);
         if (!status) fprintf(stderr, "pb_decode: %s\n", PB_GET_ERROR(&stream));
         assert(status);
 
@@ -280,8 +312,10 @@ void do_roundtrip(const uint8_t *buffer, size_t msglen, size_t structsize, const
     
     if (status)
     {
-        pb_ostream_t stream = pb_ostream_from_buffer(buf2, g_bufsize);
-        status = pb_encode(&stream, msgtype, msg);
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_for_buffer(&stream, buf2, g_bufsize);
+        stream.flags |= enc_flags;
+        status = pb_encode_s(&stream, msgtype, msg, structsize);
         if (!status) fprintf(stderr, "pb_encode: %s\n", PB_GET_ERROR(&stream));
         assert(status);
         msglen3 = stream.bytes_written;
@@ -291,7 +325,7 @@ void do_roundtrip(const uint8_t *buffer, size_t msglen, size_t structsize, const
         assert(checksum2 == checksum3);
     }
     
-    pb_release(msgtype, msg);
+    pb_release_s(NULL, msgtype, msg, structsize);
     free_with_check(msg);
     free_with_check(buf2);
 }
@@ -302,36 +336,42 @@ void do_roundtrips(const uint8_t *data, size_t size, bool expect_valid)
     size_t initial_alloc_count = get_alloc_count();
     PB_UNUSED(expect_valid); /* Potentially unused depending on configuration */
 
+    // Disable UTF-8 validation for fuzzing, because it leads to too many
+    // non-useful message rejections. UTF-8 validation is subjected to fuzzing
+    // in the IO_ERRORS delimited case below.
+    pb_decode_ctx_flags_t dec_flags = PB_DECODE_CTX_FLAG_NO_VALIDATE_UTF8;
+    pb_encode_ctx_flags_t enc_flags = PB_ENCODE_CTX_FLAG_NO_VALIDATE_UTF8;
+
 #ifdef FUZZTEST_PROTO2_STATIC
-    if (do_decode(data, size, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, 0, expect_valid))
+    if (do_decode(data, size, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, dec_flags, expect_valid))
     {
-        do_roundtrip(data, size, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields);
-        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, 0, true);
-        do_callback_decode(data, size, true);
+        do_roundtrip(data, size, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, dec_flags, enc_flags);
+        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, dec_flags, true);
+        do_callback_decode(data, size, dec_flags, true);
     }
 #endif
 
 #ifdef FUZZTEST_PROTO3_STATIC
-    if (do_decode(data, size, sizeof(alltypes_proto3_static_AllTypes), alltypes_proto3_static_AllTypes_fields, 0, expect_valid))
+    if (do_decode(data, size, sizeof(alltypes_proto3_static_AllTypes), alltypes_proto3_static_AllTypes_fields, dec_flags, expect_valid))
     {
-        do_roundtrip(data, size, sizeof(alltypes_proto3_static_AllTypes), alltypes_proto3_static_AllTypes_fields);
-        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_proto3_static_AllTypes), alltypes_proto3_static_AllTypes_fields, 0, true);
+        do_roundtrip(data, size, sizeof(alltypes_proto3_static_AllTypes), alltypes_proto3_static_AllTypes_fields, dec_flags, enc_flags);
+        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_proto3_static_AllTypes), alltypes_proto3_static_AllTypes_fields, dec_flags, true);
     }
 #endif
 
 #ifdef FUZZTEST_PROTO2_POINTER
-    if (do_decode(data, size, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, 0, expect_valid))
+    if (do_decode(data, size, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, dec_flags, expect_valid))
     {
-        do_roundtrip(data, size, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields);
-        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, 0, true);
+        do_roundtrip(data, size, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, dec_flags, enc_flags);
+        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, dec_flags, true);
     }
 #endif
 
 #ifdef FUZZTEST_PROTO3_POINTER
-    if (do_decode(data, size, sizeof(alltypes_proto3_pointer_AllTypes), alltypes_proto3_pointer_AllTypes_fields, 0, expect_valid))
+    if (do_decode(data, size, sizeof(alltypes_proto3_pointer_AllTypes), alltypes_proto3_pointer_AllTypes_fields, dec_flags, expect_valid))
     {
-        do_roundtrip(data, size, sizeof(alltypes_proto3_pointer_AllTypes), alltypes_proto3_pointer_AllTypes_fields);
-        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_proto3_pointer_AllTypes), alltypes_proto3_pointer_AllTypes_fields, 0, true);
+        do_roundtrip(data, size, sizeof(alltypes_proto3_pointer_AllTypes), alltypes_proto3_pointer_AllTypes_fields, dec_flags, enc_flags);
+        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_proto3_pointer_AllTypes), alltypes_proto3_pointer_AllTypes_fields, dec_flags, true);
     }
 #endif
 
@@ -343,18 +383,19 @@ void do_roundtrips(const uint8_t *data, size_t size, bool expect_valid)
          * Testing proto2 is enough for good coverage here, as it has a superset of the field types of proto3.
          */
         set_max_alloc_bytes(get_alloc_bytes() + 4096);
-        do_stream_decode(data, size, size - 16, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, 0, false);
-        do_stream_decode(data, size, size - 16, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, 0, false);
-        do_stream_decode(data, size, size - 16, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, PB_DECODE_DELIMITED, false);
+        do_stream_decode(data, size, size - 16, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, dec_flags, false);
+        do_stream_decode(data, size, size - 16, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, dec_flags, false);
+        do_stream_decode(data, size, size - 16, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, PB_DECODE_CTX_FLAG_DELIMITED, false);
         set_max_alloc_bytes(orig_max_alloc_bytes);
     }
 
     /* Test pb_decode_ex() modes */
-    do_decode(data, size, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, PB_DECODE_NOINIT | PB_DECODE_DELIMITED, false);
-    do_decode(data, size, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, PB_DECODE_NULLTERMINATED, false);
+    do_decode(data, size, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, PB_DECODE_CTX_FLAG_NOINIT | PB_DECODE_CTX_FLAG_DELIMITED, false);
 
     /* Test callbacks also when message is not valid */
-    do_callback_decode(data, size, false);
+    do_callback_decode(data, size, dec_flags, false);
+
+    PB_UNUSED(enc_flags);
 #endif
 
     assert(get_alloc_count() == initial_alloc_count);
@@ -413,7 +454,7 @@ static void limit_sizes(alltypes_static_AllTypes *msg)
 
 static bool generate_base_message(uint8_t *buffer, size_t *msglen)
 {
-    pb_ostream_t stream;
+    pb_encode_ctx_t stream;
     bool status;
     static const alltypes_static_AllTypes initval = alltypes_static_AllTypes_init_default;
 
@@ -429,13 +470,13 @@ static bool generate_base_message(uint8_t *buffer, size_t *msglen)
 
     msg->extensions = NULL;
 
-    stream = pb_ostream_from_buffer(buffer, g_bufsize);
+    pb_init_encode_ctx_for_buffer(&stream, buffer, g_bufsize);
+    stream.flags |= PB_ENCODE_CTX_FLAG_NO_VALIDATE_UTF8;
     status = pb_encode(&stream, alltypes_static_AllTypes_fields, msg);
     assert(stream.bytes_written <= g_bufsize);
     assert(stream.bytes_written <= alltypes_static_AllTypes_size);
     
     *msglen = stream.bytes_written;
-    pb_release(alltypes_static_AllTypes_fields, msg);
     free_with_check(msg);
     
     return status;
@@ -484,6 +525,9 @@ int main(int argc, char **argv)
         if (g_bufsize > FUZZTEST_MAX_STANDALONE_BUFSIZE)
             g_bufsize = FUZZTEST_MAX_STANDALONE_BUFSIZE;
 
+        if (g_bufsize > PB_SIZE_MAX)
+            g_bufsize = PB_SIZE_MAX;
+
         random_set_seed(strtoul(argv[1], NULL, 0));
         iterations = (argc >= 3) ? atol(argv[2]) : 10000;
 
@@ -498,6 +542,9 @@ int main(int argc, char **argv)
         /* Run as a stub for afl-fuzz and similar */
         uint8_t *buffer;
         size_t msglen;
+
+        if (g_bufsize > PB_SIZE_MAX)
+            g_bufsize = PB_SIZE_MAX;
 
         buffer = malloc_with_check(g_bufsize);
 

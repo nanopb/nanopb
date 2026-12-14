@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <assert.h>
 #include <string.h>
+#include <nanopb/pb.h>
 
 #define GUARD_SIZE (sizeof(size_t)*3)
 #define PREFIX_SIZE (sizeof(size_t)*2)
@@ -72,8 +73,10 @@ void* malloc_with_check(size_t size)
 
         g_alloc_count++;
         g_alloc_bytes += size;
-        if (DEBUG_MALLOC) fprintf(stderr, "Alloc 0x%04x/%u\n", (unsigned)(uintptr_t)(buf + PREFIX_SIZE), (unsigned)size);
-        return buf + PREFIX_SIZE;
+
+        void *result = buf + PREFIX_SIZE;
+        if (DEBUG_MALLOC) fprintf(stderr, "%4d Alloc 0x%04x/%u\n", (int)g_alloc_count, (unsigned)(uintptr_t)result, (unsigned)size);
+        return result;
     }
     else
     {
@@ -90,7 +93,7 @@ void free_with_check(void *mem)
         char *buf = (char*)mem - PREFIX_SIZE;
         size_t check2 = 0;
         size_t size = ((size_t*)buf)[0];
-        if (DEBUG_MALLOC) fprintf(stderr, "Release 0x%04x/%u\n", (unsigned)(uintptr_t)mem, (unsigned)size);
+        if (DEBUG_MALLOC) fprintf(stderr, "%4d Release 0x%04x/%u\n", (int)g_alloc_count - 1, (unsigned)(uintptr_t)mem, (unsigned)size);
         assert(((size_t*)buf)[1] == CHECK1);
         memcpy(&check2, buf + PREFIX_SIZE + size, sizeof(check2));
         assert(check2 == CHECK2);
@@ -177,6 +180,7 @@ size_t get_alloc_count()
 size_t get_allocation_size(const void *mem)
 {
     char *buf = (char*)mem - PREFIX_SIZE;
+    assert(((size_t*)buf)[1] == CHECK1);
     return ((size_t*)buf)[0];
 }
 
@@ -196,3 +200,28 @@ size_t get_max_alloc_bytes()
 {
     return g_max_alloc_bytes;
 }
+
+#if !PB_NO_MALLOC && !PB_NO_CONTEXT_ALLOCATOR
+
+// Functions with the signature expected by context allocator
+void* mw_realloc(pb_allocator_t *actx, void *ptr, size_t size)
+{
+    assert(actx == malloc_wrappers_allocator);
+    return realloc_with_check(ptr, size);
+}
+
+void mw_free(pb_allocator_t *actx, void *ptr)
+{
+    assert(actx == malloc_wrappers_allocator);
+    free_with_check(ptr);
+}
+
+pb_allocator_t mwalloc = {
+    &mw_realloc,
+    &mw_free,
+    NULL
+};
+
+struct pb_allocator_s* malloc_wrappers_allocator = &mwalloc;
+
+#endif

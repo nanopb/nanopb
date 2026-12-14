@@ -19,9 +19,10 @@ Message5_EnumValue1
 ! has_proto3field
 Enum1 normal
 uint32_t overridden
-#define TypeOverrideMessage_init_default[ ]*\{_Enum1_MIN, 0\}
-#define TypeOverrideMessage_init_zero[ ]*\{_Enum1_MIN, 0\}
+#define TypeOverrideMessage_init_default[ ]*\{ENUM_Enum1_MIN, 0\}
+#define TypeOverrideMessage_init_zero[ ]*\{ENUM_Enum1_MIN, 0\}
 ! discarded_deprecatedfield
 kept_deprecatedfield
 ! deprecatedmessagefield
-
+#define CompileTimeSizeMessage_cts_intarray_max_count
+#define CompileTimeSizeMessage_cts_string_max_size

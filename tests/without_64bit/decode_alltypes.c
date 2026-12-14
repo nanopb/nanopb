@@ -6,22 +6,32 @@
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
-#include <pb_decode.h>
+#include <nanopb/pb_decode.h>
 #include "alltypes.pb.h"
 #include "test_helpers.h"
 #include "unittests.h"
 
 /* This function is called once from main(), it handles
    the decoding and checks the fields. */
-bool check_alltypes(pb_istream_t *stream, int mode)
+bool check_alltypes(pb_decode_ctx_t *stream, int mode)
 {
     /* Uses _init_default to just make sure that it works. */
     AllTypes alltypes = AllTypes_init_default;
     int status = 0;
     
-    /* Fill with garbage to better detect initialization errors */
+#if !PB_NO_DEFAULT_VALUES
+    /* Fill with garbage to better detect initialization errors
+     * pb_decode() should set all fields to defaults before decoding
+     */
     memset(&alltypes, 0xAA, sizeof(alltypes));
     alltypes.extensions = 0;
+#else
+    /* Runtime setting of default values is disabled.
+     * We can set NOINIT so that the defaults set by _init_default
+     * above are kept.
+     */
+    stream->flags |= PB_DECODE_CTX_FLAG_NOINIT;
+#endif
     
     if (!pb_decode(stream, AllTypes_fields, &alltypes))
         return false;
@@ -59,8 +69,10 @@ bool check_alltypes(pb_istream_t *stream, int mode)
 
     TEST(alltypes.rep_submsg_count == 5);
     TEST(strcmp(alltypes.rep_submsg[4].substuff1, "2016") == 0 && alltypes.rep_submsg[0].substuff1[0] == '\0');
-    TEST(alltypes.rep_submsg[4].substuff2 == 2016 && alltypes.rep_submsg[0].substuff2 == 0);
-    TEST(alltypes.rep_submsg[4].substuff3 == 2016 && alltypes.rep_submsg[0].substuff3 == 3);
+    TEST(alltypes.rep_submsg[4].substuff2 == 2016);
+    TEST(alltypes.rep_submsg[0].substuff2 == 0);
+    TEST(alltypes.rep_submsg[4].substuff3 == 2016);
+    TEST(!alltypes.rep_submsg[0].has_substuff3 && (PB_NO_DEFAULT_VALUES || alltypes.rep_submsg[0].substuff3 == 3));
     
     TEST(alltypes.rep_enum_count == 5 && alltypes.rep_enum[4] == MyEnum_Truth && alltypes.rep_enum[0] == MyEnum_Zero);
     TEST(alltypes.rep_emptymsg_count == 5);
@@ -159,7 +171,7 @@ int main(int argc, char **argv)
 {
     uint8_t buffer[1024];
     size_t count;
-    pb_istream_t stream;
+    pb_decode_ctx_t stream;
 
     /* Whether to expect the optional values or the default values. */
     int mode = (argc > 1) ? atoi(argv[1]) : 0;
@@ -169,7 +181,7 @@ int main(int argc, char **argv)
     count = fread(buffer, 1, sizeof(buffer), stdin);
     
     /* Construct a pb_istream_t for reading from the buffer */
-    stream = pb_istream_from_buffer(buffer, count);
+    pb_init_decode_ctx_for_buffer(&stream, buffer, count);
     
     /* Decode and print out the stuff */
     if (!check_alltypes(&stream, mode))

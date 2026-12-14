@@ -2,8 +2,8 @@
 #include <stdbool.h>
 #include <string.h>
 #include <assert.h>
-#include <pb_encode.h>
-#include <pb_decode.h>
+#include <nanopb/pb_encode.h>
+#include <nanopb/pb_decode.h>
 #include "unittests.h"
 #include "naming_style.pb.h"
 
@@ -25,11 +25,17 @@ int main()
     message.my_enum1 = MY_ENUM1_ENUM_THIRD;
     message.my_enum2 = MY_ENUM2_ENUM2_ENTRY;
     message.my_enum3 = MY_ENUM2_ENUM2_ENTRY;
-    message.my_enum4.arg = NULL;
+
+    message.my_enum4_count = 1;
+    message.my_enum4[0] = MY_ENUM2_ENUM2_ENTRY;
 
     message.string_values1 = NULL;
     message.string_values2[0][0] = 'a';
-    message.optional_string.arg = NULL;
+
+    message.has_optional_string = true;
+    strcpy(message.optional_string, "abc");
+    TEST(sizeof(message.optional_string) == MAIN_MESSAGE_OPTIONAL_STRING_MAX_SIZE);
+
     message.required_string[0] = 'a';
 
     message.repeated_fixed32[0] = 1;
@@ -64,14 +70,16 @@ int main()
     {
         uint8_t buffer1[256];
         uint8_t buffer2[256];
-        pb_ostream_t ostream1 = pb_ostream_from_buffer(buffer1, sizeof(buffer1));
-        pb_ostream_t ostream2 = pb_ostream_from_buffer(buffer2, sizeof(buffer2));
-        pb_istream_t istream;
+        pb_encode_ctx_t ostream1;
+        pb_init_encode_ctx_for_buffer(&ostream1, buffer1, sizeof(buffer1));
+        pb_encode_ctx_t ostream2;
+        pb_init_encode_ctx_for_buffer(&ostream2, buffer2, sizeof(buffer2));
+        pb_decode_ctx_t istream;
         main_message_t message2 = MAIN_MESSAGE_INIT_ZERO;
 
         TEST(pb_encode(&ostream1, &main_message_t_msg, &message));
 
-        istream = pb_istream_from_buffer(buffer1, ostream1.bytes_written);
+        pb_init_decode_ctx_for_buffer(&istream, buffer1, ostream1.bytes_written);
         TEST(pb_decode(&istream, &main_message_t_msg, &message2));
 
         /* Encoding a second time should produce same output */

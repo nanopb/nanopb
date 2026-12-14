@@ -2,16 +2,9 @@
  */
 
 #include <stdio.h>
-#include <pb_encode.h>
+#include <nanopb/pb_encode.h>
 #include "person.pb.h"
 #include "test_helpers.h"
-
-/* This binds the pb_ostream_t into the stdout stream */
-bool streamcallback(pb_ostream_t *stream, const uint8_t *buf, size_t count)
-{
-    FILE *file = (FILE*) stream->state;
-    return fwrite(buf, 1, count, file) == count;
-}
 
 int main()
 {
@@ -23,9 +16,8 @@ int main()
         }};
     
     /* Prepare the stream, output goes directly to stdout */
-    pb_ostream_t stream = {&streamcallback, NULL, SIZE_MAX, 0};
-    stream.state = stdout;
-    SET_BINARY_MODE(stdout);
+    pb_encode_ctx_t stream;
+    init_encode_ctx_for_stdio(&stream, stdout, PB_SIZE_MAX, NULL, 0);
     
     /* Now encode it and check if we succeeded. */
     if (pb_encode(&stream, Person_fields, &person))

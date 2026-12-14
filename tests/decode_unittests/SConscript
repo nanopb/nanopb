@@ -1,4 +1,5 @@
 Import('env')
-p = env.Program(["decode_unittests.c", "$COMMON/unittestproto.pb.c"])
+decode_unittests = env.Object("decode_unittests.c", CPPPATH = ['$NANOPB/src', env['CPPPATH']])
+p = env.Program([decode_unittests, "$COMMON/unittestproto.pb.c", "$COMMON/malloc_wrappers.c"])
 env.RunTest(p)
 

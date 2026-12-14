@@ -1,0 +1,51 @@
+name: Check mdbook documentation build
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'docs/**'
+  pull_request:
+    paths:
+      - 'docs/**'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code from GitHub
+        uses: actions/checkout@v7
+        with:
+          path: nanopb
+      
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v1
+
+      - name: Cache cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.cargo/bin
+          key: ${{ runner.os }}-cargo-mdbook-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-mdbook-
+
+      - name: Install mdBook (if not cached)
+        run: |
+          if ! command -v mdbook &> /dev/null; then
+            cargo install mdbook
+          fi
+          if ! command -v mdbook-permalinks &> /dev/null; then
+            cargo install mdbook-permalinks
+          fi
+
+      - name: Build with mdBook
+        run: |
+          cd nanopb/docs
+          mdbook build 2>&1 | tee mdbook.log
+          if egrep '(WARN|ERR)' mdbook.log; then
+              echo "ERROR: Warnings from mdbook build"
+              exit 1
+          fi

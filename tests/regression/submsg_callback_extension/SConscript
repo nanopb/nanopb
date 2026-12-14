@@ -4,5 +4,5 @@
 Import("env")
 
 env.NanopbProto("extension.proto")
-p = env.Program(["submsg_callback_extension.c", "extension.pb.c", "$COMMON/pb_decode.o", "$COMMON/pb_encode.o", "$COMMON/pb_common.o"])
+p = env.Program(["submsg_callback_extension.c", "extension.pb.c", env['NANOPB_OBJS']])
 env.RunTest(p)

@@ -9,6 +9,7 @@ CC          Name of C compiler
 CXX         Name of C++ compiler
 CCFLAGS     Flags to pass to the C compiler
 CXXFLAGS    Flags to pass to the C++ compiler
+PBFLAGS     Feature flags to define for nanopb
 LINK        Name of linker (usually same as CC)
 LINKFLAGS   Flags to pass to linker
 LINKLIBS    Flags to pass to linker after object files
@@ -28,7 +29,7 @@ import platform
 env = Environment(ENV = os.environ)
 
 # Allow giving environment flags on command line.
-list_vars = ['CCFLAGS', 'CXXFLAGS', 'LINKFLAGS', 'LINKLIBS', 'PROTOCFLAGS']
+list_vars = ['CCFLAGS', 'CXXFLAGS', 'PBFLAGS', 'LINKFLAGS', 'LINKLIBS', 'PROTOCFLAGS']
 for var,val in ARGUMENTS.items():
     if var in list_vars:
         env.Append(**{var: val})
@@ -39,6 +40,13 @@ env.SetDefault(BUILDDIR = "build")
 env.SConsignFile(env['BUILDDIR'] + "/sconsign")
 env.Replace(CONFIGUREDIR = env['BUILDDIR'] + "/config")
 
+if not 'CPPDEFINES' in env:
+    env['CPPDEFINES'] = {}
+
+# Convert PBFLAGS to CPPDEFINES
+for flag in env.get('PBFLAGS', '').split():
+    env.Append(CPPDEFINES = {flag: 1})
+
 # If a cross compilation platform is given, apply the environment settings
 # from site_scons/platforms/X/X.py
 if ARGUMENTS.get('PLATFORM'):
@@ -48,6 +56,28 @@ if ARGUMENTS.get('PLATFORM'):
         raise Exception("Unsupported platform: " + ARGUMENTS.get('PLATFORM'))
     else:
         platform_func(env)
+
+# Handy function for skipping tests based on CPPDEFINES
+def get_flag(flag, default = None, env = env):
+    for item in env['CPPDEFINES']:
+        if item[0] == flag:
+            return '1'
+        elif item[0] == flag:
+            return item[1]
+
+    return default
+
+def has_flag(flag, env = env):
+    return get_flag(flag, '0', env) not in [0, '0', None]
+
+def skip_test_if_flag(*flags, env = env):
+    for flag in flags:
+        if has_flag(flag, env):
+            Return()
+
+env.GetFlag = get_flag
+env.HasFlag = has_flag
+env.SkipTestIfFlag = skip_test_if_flag
 
 # Load nanopb generator build rules from site_scons/site_tools/nanopb.py
 env.Tool("nanopb")
@@ -60,8 +90,8 @@ if platform.system() == "Darwin" and 'CC' not in ARGUMENTS:
 # Add the builders defined in site_init.py
 add_nanopb_builders(env)
 
-# Path to the files shared by tests, and to the nanopb core.
-env.Append(CPPPATH = ["#../", "$COMMON"])
+# Path to the files shared by tests
+env.Append(CPPPATH = ["$COMMON"])
 
 # Path for finding nanopb.proto
 env.Append(PROTOCPATH = '#../generator')
@@ -126,12 +156,6 @@ if not env.GetOption('clean'):
     # Initialize compiler arguments with defaults, unless overridden on
     # command line.
     if not env.get('NODEFARGS'):
-        # Check if libmudflap is available (only with GCC)
-        if 'gcc' in env['CC']:
-            if conf.CheckLib('mudflap'):
-                conf.env.Append(CCFLAGS = '-fmudflap')
-                conf.env.Append(LINKFLAGS = '-fmudflap')
-
         # Check if we can use extra strict warning flags (only with GCC)
         extra = '-Wcast-qual -Wlogical-op -Wconversion'
         extra += ' -fstrict-aliasing -Wstrict-aliasing=1'
@@ -141,10 +165,11 @@ if not env.GetOption('clean'):
             if conf.CheckCCFLAGS(extra):
                 conf.env.Append(CORECFLAGS = extra)
 
-        # Check if we can use undefined behaviour sanitizer (only with clang)
+        # Check if we can use undefined behaviour sanitizers
         # TODO: Fuzz test triggers the bool sanitizer, figure out whether to
         #       modify the fuzz test or to keep ignoring the check.
-        extra = '-fsanitize=undefined,integer -fno-sanitize-recover=undefined,integer '
+        #       Address sanitizer is incompatible with valgrind.
+        extra = '-fsanitize=undefined,integer -fno-sanitize-recover=undefined,integer -fstack-protector '
         if 'clang' in env['CC']:
             if conf.CheckCCFLAGS(extra, linkflags = extra):
                 conf.env.Append(CORECFLAGS = extra)
@@ -158,14 +183,16 @@ if not env.get('NODEFARGS'):
     if 'gcc' in env['CC']:
         # GNU Compiler Collection
         
+        env.Append(CXXFLAGS = "-std=c++11")
+
         # Debug info, warnings as errors
-        env.Append(CFLAGS = '-g -Wall -Werror ')
+        env.Append(CFLAGS = '-g -Wall -Werror -Wpointer-arith')
         env.Append(CORECFLAGS = '-Wextra -Wundef ')
 
-        # Pedantic ANSI C. On AVR this doesn't work because we use large
+        # Pedantic ANSI C99. On AVR this doesn't work because we use large
         # enums in some of the tests.
         if not env.get("EMBEDDED"):
-            env.Append(CFLAGS = '-ansi ')
+            env.Append(CFLAGS = '-std=c99 ')
             env.Append(CORECFLAGS = '-pedantic ')
 
         # Profiling and coverage
@@ -173,12 +200,10 @@ if not env.get('NODEFARGS'):
             env.Append(CFLAGS = '-fprofile-arcs -ftest-coverage ')
             env.Append(LINKFLAGS = '-g --coverage')
 
-
-        # We currently need uint64_t anyway, even though ANSI C90 otherwise..
-        env.Append(CFLAGS = '-Wno-long-long')
     elif 'clang' in env['CC']:
         # CLang
-        env.Append(CFLAGS = '-ansi -g -Wall -Werror')
+        env.Append(CFLAGS = '-std=c99  -g -Wall -Werror')
+        env.Append(CXXFLAGS = "-std=c++11")
         env.Append(CORECFLAGS = ' -Wextra -Wcast-qual -Wconversion -Wundef')
     elif 'cl' in env['CC']:
         # Microsoft Visual C++

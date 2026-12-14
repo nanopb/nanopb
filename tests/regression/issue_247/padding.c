@@ -1,4 +1,4 @@
-#include <pb_encode.h>
+#include <nanopb/pb_encode.h>
 #include <unittests.h>
 #include <string.h>
 #include "padding.pb.h"
@@ -19,12 +19,14 @@ int main()
     /* Test encoding */
     {
         pb_byte_t buf[128] = {0};
-        pb_ostream_t stream = pb_ostream_from_buffer(buf, sizeof(buf));
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_for_buffer(&stream, buf, sizeof(buf));
         TEST(pb_encode(&stream, TestMessage_fields, &msg));
         
-        /* Because all fields have zero values, proto3 encoder
-         * shouldn't write out anything. */
-        TEST(stream.bytes_written == 0);
+        /* The submessage will be encoded as an empty message. */
+        TEST(stream.bytes_written == 2 &&
+             buf[0] == ((1 << 3) | PB_WT_STRING) &&
+             buf[1] == 0);
     }
     
     return status;

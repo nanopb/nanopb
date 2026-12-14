@@ -1,34 +1,28 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <pb_encode.h>
+#include <nanopb/pb_encode.h>
 #include "test_helpers.h"
 #include "deep.pb.h"
 
-/* This binds the pb_ostream_t into the stdout stream */
-bool streamcallback(pb_ostream_t *stream, const uint8_t *buf, size_t count)
-{
-    FILE *file = (FILE*) stream->state;
-    return fwrite(buf, 1, count, file) == count;
-}
-
 int main(int argc, const char **argv)
 {
-    int mode = 0;
     pb_byte_t buffer[DeepMessage_size];
-    pb_ostream_t stream = {&streamcallback, NULL, DeepMessage_size, 0};
-
-    SET_BINARY_MODE(stdout);
-    stream.state = stdout;
+    pb_encode_ctx_t stream;
 
     /* In mode 0, buffer is used.
      * In other modes, direct stdout stream is used
      */
+    int mode = 0;
     if (argc > 1) mode = atoi(argv[1]);
 
     if (mode == 0)
     {
-        stream = pb_ostream_from_buffer(buffer, sizeof(buffer));
+        pb_init_encode_ctx_for_buffer(&stream, buffer, sizeof(buffer));
+    }
+    else
+    {
+        init_encode_ctx_for_stdio(&stream, stdout, DeepMessage_size, NULL, 0);
     }
 
     DeepMessage msg = {0};
@@ -41,6 +35,7 @@ int main(int argc, const char **argv)
     {
         if (mode == 0)
         {
+            SET_BINARY_MODE(stdout);
             fwrite(buffer, stream.bytes_written, 1, stdout);
         }
 

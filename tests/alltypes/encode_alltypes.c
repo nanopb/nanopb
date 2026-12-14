@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <pb_encode.h>
+#include <nanopb/pb_encode.h>
 #include "alltypes.pb.h"
 #include "test_helpers.h"
 
@@ -39,7 +39,10 @@ int main(int argc, char **argv)
         strcpy(alltypes.req_submsg.substuff1, "1016");
         alltypes.req_submsg.substuff2 = 1016;
         alltypes.req_enum = MyEnum_Truth;
+
+#if !PB_NO_FIXED_COUNT
         memcpy(alltypes.req_fbytes, "1019", 4);
+#endif
         
         alltypes.rep_int32_count = 5; alltypes.rep_int32[4] = -2001;
         alltypes.rep_int64_count = 5; alltypes.rep_int64[4] = -2002;
@@ -70,11 +73,13 @@ int main(int argc, char **argv)
         alltypes.rep_enum_count = 5; alltypes.rep_enum[4] = MyEnum_Truth;
         alltypes.rep_emptymsg_count = 5;
         
+#if !PB_NO_FIXED_COUNT
         alltypes.rep_fbytes_count = 5;
         memcpy(alltypes.rep_fbytes[4], "2019", 4);
         
         alltypes.rep_farray[4] = 2040;
         alltypes.rep_farray2[2] = 2095;
+#endif
 
         alltypes.req_limits.int32_min  = INT32_MIN;
         alltypes.req_limits.int32_max  = INT32_MAX;
@@ -86,10 +91,16 @@ int main(int argc, char **argv)
         alltypes.req_limits.uint64_max = UINT64_MAX;
         alltypes.req_limits.enum_min   = HugeEnum_Negative;
         alltypes.req_limits.enum_max   = HugeEnum_Positive;
+
+#if !PB_NO_LARGEMSG
         alltypes.req_limits.largetag   = 1001;
+#endif
 
         alltypes.req_ds8.first = 9991;
+
+#if !PB_NO_LARGEMSG
         alltypes.req_ds8.second = 9992;
+#endif
 
         alltypes.req_intsizes.req_int8 = -128;
         alltypes.req_intsizes.req_uint8 = 255;
@@ -142,8 +153,11 @@ int main(int argc, char **argv)
         alltypes.has_opt_enum = true;
         alltypes.opt_enum = MyEnum_Truth;
         alltypes.has_opt_emptymsg = true;
+
+#if !PB_NO_FIXED_COUNT
         alltypes.has_opt_fbytes = true;
         memcpy(alltypes.opt_fbytes, "3059", 4);
+#endif
 
         alltypes.which_oneof = AllTypes_oneof_msg1_tag;
         strcpy(alltypes.oneof.oneof_msg1.substuff1, "4059");
@@ -157,7 +171,8 @@ int main(int argc, char **argv)
     
     {
         uint8_t buffer[AllTypes_size];
-        pb_ostream_t stream = pb_ostream_from_buffer(buffer, sizeof(buffer));
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_for_buffer(&stream, buffer, sizeof(buffer));
         
         /* Now encode it and check if we succeeded. */
         if (pb_encode(&stream, AllTypes_fields, &alltypes))

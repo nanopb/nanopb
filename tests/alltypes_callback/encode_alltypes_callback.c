@@ -6,37 +6,37 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <pb_encode.h>
+#include <nanopb/pb_encode.h>
 #include "alltypes.pb.h"
 #include "test_helpers.h"
 
-static bool write_varint(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_varint(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_varint(stream, (intptr_t)*arg);
 }
 
-static bool write_svarint(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_svarint(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_svarint(stream, (intptr_t)*arg);
 }
 
-static bool write_fixed32(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_fixed32(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_fixed32(stream, *arg);
 }
 
-static bool write_fixed64(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_fixed64(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_fixed64(stream, *arg);
 }
 
-static bool write_double(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_double(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
-#ifdef PB_CONVERT_DOUBLE_FLOAT
+#if PB_CONVERT_DOUBLE_FLOAT
     if (sizeof(double) == sizeof(float))
         return pb_encode_tag_for_field(stream, field) &&
                pb_encode_float_as_double(stream, *(float*)*arg);
@@ -46,27 +46,27 @@ static bool write_double(pb_ostream_t *stream, const pb_field_t *field, void * c
            pb_encode_fixed64(stream, *arg);
 }
 
-static bool write_string(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_string(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_string(stream, *arg, strlen(*arg));
 }
 
-static bool write_submsg(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_submsg(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
    
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_submessage(stream, SubMessage_fields, *arg);
 }
 
-static bool write_emptymsg(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_emptymsg(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     EmptyMessage emptymsg = {0};
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_submessage(stream, EmptyMessage_fields, &emptymsg);
 }
 
-static bool write_repeated_varint(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_repeated_varint(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_varint(stream, 0) &&
@@ -80,7 +80,7 @@ static bool write_repeated_varint(pb_ostream_t *stream, const pb_field_t *field,
            pb_encode_varint(stream, (intptr_t)*arg);
 }
 
-static bool write_repeated_svarint(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_repeated_svarint(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_svarint(stream, 0) &&
@@ -94,7 +94,7 @@ static bool write_repeated_svarint(pb_ostream_t *stream, const pb_field_t *field
            pb_encode_svarint(stream, (intptr_t)*arg);
 }
 
-static bool write_repeated_fixed32(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_repeated_fixed32(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     uint32_t dummy = 0;
 
@@ -108,7 +108,7 @@ static bool write_repeated_fixed32(pb_ostream_t *stream, const pb_field_t *field
            pb_encode_fixed32(stream, *arg);
 }
 
-static bool write_repeated_fixed64(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_repeated_fixed64(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     uint64_t dummy = 0;
 
@@ -122,11 +122,11 @@ static bool write_repeated_fixed64(pb_ostream_t *stream, const pb_field_t *field
            pb_encode_fixed64(stream, *arg);
 }
 
-static bool write_repeated_double(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_repeated_double(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     uint64_t dummy = 0;
 
-#ifdef PB_CONVERT_DOUBLE_FLOAT
+#if PB_CONVERT_DOUBLE_FLOAT
     if (sizeof(double) == sizeof(float))
         return pb_encode_tag(stream, PB_WT_STRING, field->tag) &&
                pb_encode_varint(stream, 5 * 8) && /* Number of bytes */
@@ -147,7 +147,7 @@ static bool write_repeated_double(pb_ostream_t *stream, const pb_field_t *field,
            pb_encode_fixed64(stream, *arg);
 }
 
-static bool write_repeated_string(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_repeated_string(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_string(stream, 0, 0) &&
@@ -161,7 +161,7 @@ static bool write_repeated_string(pb_ostream_t *stream, const pb_field_t *field,
            pb_encode_string(stream, *arg, strlen(*arg));
 }
 
-static bool write_repeated_submsg(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_repeated_submsg(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     SubMessage dummy = {""};
 
@@ -177,7 +177,7 @@ static bool write_repeated_submsg(pb_ostream_t *stream, const pb_field_t *field,
            pb_encode_submessage(stream, SubMessage_fields, *arg);
 }
 
-static bool write_limits(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_limits(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     Limits limits = {0};
     limits.int32_min  = INT32_MIN;
@@ -190,21 +190,28 @@ static bool write_limits(pb_ostream_t *stream, const pb_field_t *field, void * c
     limits.uint64_max = UINT64_MAX;
     limits.enum_min   = HugeEnum_Negative;
     limits.enum_max   = HugeEnum_Positive;
+
+#if !PB_NO_LARGEMSG
     limits.largetag   = 1001;
+#endif
    
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_submessage(stream, Limits_fields, &limits);
 }
 
-static bool write_ds8(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_ds8(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
+#if !PB_NO_LARGEMSG
     DescriptorSize8 ds8 = {9991,9992};
+#else
+    DescriptorSize8 ds8 = {9991};
+#endif
 
     return pb_encode_tag_for_field(stream, field) &&
            pb_encode_submessage(stream, DescriptorSize8_fields, &ds8);
 }
 
-static bool write_intsizes(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_intsizes(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     IntSizes intsizes = {-128, 255, -128, -32768, 65535, -32768};
 
@@ -212,7 +219,7 @@ static bool write_intsizes(pb_ostream_t *stream, const pb_field_t *field, void *
            pb_encode_submessage(stream, IntSizes_fields, &intsizes);
 }
 
-static bool write_repeated_emptymsg(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_repeated_emptymsg(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     EmptyMessage emptymsg = {0};
     return pb_encode_tag_for_field(stream, field) &&
@@ -227,7 +234,7 @@ static bool write_repeated_emptymsg(pb_ostream_t *stream, const pb_field_t *fiel
            pb_encode_submessage(stream, EmptyMessage_fields, &emptymsg);
 }
 
-static bool write_farray2(pb_ostream_t *stream, const pb_field_t *field, void * const *arg)
+static bool write_farray2(pb_encode_ctx_t *stream, const pb_field_iter_t *field, void * const *arg)
 {
     uint32_t dummy = 0;
     uint32_t value = (uint32_t)(intptr_t)*arg;
@@ -472,19 +479,20 @@ int main(int argc, char **argv)
     alltypes.end.arg = (void*)1099;
     
     {
-        uint8_t buffer[2048];
-        pb_ostream_t stream = pb_ostream_from_buffer(buffer, sizeof(buffer));
+        /* Write directly to stdout */
+        pb_encode_ctx_t ctx;
+        pb_byte_t tmpbuf[32];
+        SET_BINARY_MODE(stdout);
+        init_encode_ctx_for_stdio(&ctx, stdout, 2048, tmpbuf, sizeof(tmpbuf));
         
         /* Now encode it and check if we succeeded. */
-        if (pb_encode(&stream, AllTypes_fields, &alltypes))
+        if (pb_encode(&ctx, AllTypes_fields, &alltypes))
         {
-            SET_BINARY_MODE(stdout);
-            fwrite(buffer, 1, stream.bytes_written, stdout);
             return 0; /* Success */
         }
         else
         {
-            fprintf(stderr, "Encoding failed: %s\n", PB_GET_ERROR(&stream));
+            fprintf(stderr, "Encoding failed: %s\n", PB_GET_ERROR(&ctx));
             return 1; /* Failure */
         }
     }

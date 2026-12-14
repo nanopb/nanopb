@@ -1,13 +1,20 @@
 # Test the AllTypes encoding & decoding using callbacks for all fields.
 
-Import("env", "malloc_env")
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_STRUCT_FIELD_CALLBACK')
 
 c = Copy("$TARGET", "$SOURCE")
 env.Command("alltypes.proto", "#alltypes_proto3/alltypes.proto", c)
+env.Command("nolargemsg.options", "#alltypes_proto3/nolargemsg.options", c)
 
-env.NanopbProto(["alltypes", "alltypes.options"])
-enc = env.Program(["encode_alltypes_callback.c", "alltypes.pb.c", "$COMMON/pb_encode.o", "$COMMON/pb_common.o"])
-dec = env.Program(["decode_alltypes_callback.c", "alltypes.pb.c", "$COMMON/pb_decode.o", "$COMMON/pb_common.o"])
+extra_options = []
+if env.HasFlag('PB_NO_LARGEMSG'):
+    extra_options.append('nolargemsg.options')
+
+env.NanopbProto(["alltypes", "alltypes.options"] + extra_options)
+enc = env.Program(["encode_alltypes_callback.c", "alltypes.pb.c", env['NANOPB_ENCODER_OBJS']])
+dec = env.Program(["decode_alltypes_callback.c", "alltypes.pb.c", env['NANOPB_DECODER_OBJS']])
 
 refdec = "$BUILD/alltypes_proto3/decode_alltypes$PROGSUFFIX"
 

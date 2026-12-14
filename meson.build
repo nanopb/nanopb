@@ -2,30 +2,30 @@ project(
     'nanopb',
     'c',
     license: 'zlib',
-    version: '1.0.0',
+    version: '1.0.0-dev',
     meson_version: '>=1.4.0'
 )
 
 c_args = []
 link_with = []
-include_directories = include_directories('.')
+include_directories = include_directories('include')
 
 sources = []
 
 build_common = false
 
 if get_option('encoder').enabled()
-    sources += files('pb_encode.c')
+    sources += files('src/pb_encode.c')
     build_common = true
 endif
 
 if get_option('decoder').enabled()
-    sources += files('pb_decode.c')
+    sources += files('src/pb_decode.c')
     build_common = true
 endif
 
 if build_common
-    sources += files('pb_common.c')
+    sources += files('src/pb_common.c')
 endif
 
 nanopb_lib = static_library(
@@ -63,7 +63,7 @@ nanopb_dep = declare_dependency(
 )
 
 if get_option('examples').enabled()
-    subdir('examples/meson_simple')
+    subdir('build-tests/meson_simple')
 endif
 
 meson.override_dependency('nanopb', nanopb_dep)

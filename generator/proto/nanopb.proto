@@ -40,12 +40,19 @@ enum TypenameMangling {
     M_PACKAGE_INITIALS = 3; // Replace the package name by the initials
 }
 
+// Low-level option for adjusting the generated descriptor sizes
 enum DescriptorSize {
+    option allow_alias = true;
+
     DS_AUTO = 0; // Select minimal size based on field type
-    DS_1 = 1;    // 1 word; up to 15 byte fields, no arrays
-    DS_2 = 2;    // 2 words; up to 4095 byte fields, 4095 entry arrays
-    DS_4 = 4;    // 4 words; up to 2^32-1 byte fields, 2^16-1 entry arrays
-    DS_8 = 8;    // 8 words; up to 2^32-1 entry arrays
+    DS_SMALL = 2; // Small descriptor, tags and message size <= 4095
+    DS_LARGE = 5; // Large descriptor
+
+    // These are deprecated legacy names
+    DS_1 = 1;
+    DS_2 = 2;
+    DS_4 = 4;
+    DS_8 = 8;
 }
 
 // This is the inner options message, which basically defines options for
@@ -133,6 +140,11 @@ message NanoPBOptions {
   // will be called for all callback fields in a message type.
   optional string callback_function = 19 [default = "pb_default_field_callback"];
 
+  // Automatically assign name-bound callback functions with the
+  // name of form 'MyMessage_callback()' when callback_datatype is given.
+  // Disable this to use context-based callbacks only.
+  optional bool name_bound_callbacks = 36 [default = true];
+
   // Select the size of field descriptors. This option has to be defined
   // for the whole message, not per-field. Usually automatic selection is
   // ok, but if it results in compilation errors you can increase the field
@@ -160,16 +172,20 @@ message NanoPBOptions {
   // optional/required/repeated.
   optional google.protobuf.FieldDescriptorProto.Label label_override = 31;
 
-  // Due to historical reasons, nanopb orders fields in structs by their tag number
-  // instead of the order in .proto. Set this to false to keep the .proto order.
-  // The default value will probably change to false in nanopb-0.5.0.
-  optional bool sort_by_tag = 28 [default = true];
+  // Before nanopb-1.0, fields were sorted by tag number instead of their order in .proto file.
+  // This option can be set to true to restore the old behavior.
+  optional bool sort_by_tag = 28 [default = false];
+
+  // Order all has_ fields in the beginning of the structure.
+  // This can decrease the structure size because of reduced amount of padding.
+  optional bool sort_has_beginning = 39 [default = false];
 
   // Set the FT_DEFAULT field conversion strategy.
   // A field that can become a static member of a c struct (e.g. int, bool, etc)
   // will be a a static field.
-  // Fields with dynamic length are converted to either a pointer or a callback.
-  optional FieldType fallback_type = 29 [default = FT_CALLBACK]; 
+  // Fields with dynamic length can be converted to either a pointer or a callback,
+  // or the maximum length can be converted into compile-time option.
+  optional FieldType fallback_type = 29 [default = FT_STATIC];
 
   // Override initializer used in generated MyMessage_init_zero and MyMessage_init_default macros
   // By default decided automatically based on field default value and datatype.
@@ -181,6 +197,12 @@ message NanoPBOptions {
 
   // Discard messages and fields marked with [deprecated = true] in the proto file.
   optional bool discard_deprecated = 35 [default = false];
+
+  // Default size and count for fields that don't have it defined.
+  // This will be converted to MyMessage_MyField_max_size macro, and
+  // can be modified at compile-time.
+  optional int32 default_max_size = 37 [default = 32];
+  optional int32 default_max_count = 38 [default = 8];
 }
 
 // Extensions to protoc 'Descriptor' type in order to define options

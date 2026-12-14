@@ -3,8 +3,8 @@
  * before extension->found, and called extension->dest as a function. */
 
 #include <stdio.h>
-#include <pb_encode.h>
-#include <pb_decode.h>
+#include <nanopb/pb_encode.h>
+#include <nanopb/pb_decode.h>
 #include "extension.pb.h"
 #include "unittests.h"
 
@@ -18,7 +18,8 @@ int main(int argc, char **argv)
         BaseMessage msg = BaseMessage_init_zero;
         ExtMessage ext = ExtMessage_init_zero;
         pb_extension_t extension;
-        pb_ostream_t stream = pb_ostream_from_buffer(buffer, sizeof(buffer));
+        pb_encode_ctx_t stream;
+        pb_init_encode_ctx_for_buffer(&stream, buffer, sizeof(buffer));
 
         ext.has_value = true;
         ext.value = 42;
@@ -36,7 +37,8 @@ int main(int argc, char **argv)
         BaseMessage msg = BaseMessage_init_zero;
         ExtMessage ext = ExtMessage_init_zero;
         pb_extension_t extension;
-        pb_istream_t stream = pb_istream_from_buffer(buffer, msglen);
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, buffer, msglen);
 
         extension.type = &ext_submsg;
         extension.dest = &ext;

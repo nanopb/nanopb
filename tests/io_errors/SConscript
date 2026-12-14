@@ -2,13 +2,20 @@
 
 Import("env")
 
+env.SkipTestIfFlag('PB_NO_STREAM_CALLBACK')
+
 c = Copy("$TARGET", "$SOURCE")
 env.Command("alltypes.proto", "#alltypes/alltypes.proto", c)
+env.Command("nolargemsg.options", "#alltypes/nolargemsg.options", c)
 
-env.NanopbProto(["alltypes", "alltypes.options"])
+extra_options = []
+if env.HasFlag('PB_NO_LARGEMSG'):
+    extra_options.append('nolargemsg.options')
+
+env.NanopbProto(["alltypes", "alltypes.options"] + extra_options)
 
 ioerr = env.Program(["io_errors.c", "alltypes.pb.c",
-                     "$COMMON/pb_encode.o", "$COMMON/pb_decode.o", "$COMMON/pb_common.o"])
+                     env['NANOPB_OBJS']])
 
 env.RunTest("io_errors.output", [ioerr, "$BUILD/alltypes/encode_alltypes.output"])
 

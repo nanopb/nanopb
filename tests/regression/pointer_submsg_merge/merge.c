@@ -1,6 +1,6 @@
 #include <stdio.h>
 #include <string.h>
-#include <pb_decode.h>
+#include <nanopb/pb_decode.h>
 #include <malloc_wrappers.h>
 #include "merge.pb.h"
 #include "unittests.h"
@@ -18,7 +18,8 @@
 
 static bool decode(TestMessage *msg, const pb_byte_t *data, size_t size)
 {
-    pb_istream_t stream = pb_istream_from_buffer(data, size);
+    pb_decode_ctx_t stream;
+    pb_init_decode_ctx_for_buffer(&stream, data, size);
     memset(msg, 0, sizeof(*msg));
     return pb_decode(&stream, TestMessage_fields, msg);
 }
@@ -39,7 +40,7 @@ int main(void)
         TEST(msg.opt->values[0] == 1 && msg.opt->values[1] == 2 && msg.opt->values[2] == 3);
         TEST(msg.opt->text != NULL && strcmp(msg.opt->text, "first") == 0);
         TEST(!msg.opt->has_c && msg.opt->c == 42);
-        pb_release(TestMessage_fields, &msg);
+        pb_release(NULL /* Uses default allocator */, TestMessage_fields, &msg);
         TEST(get_alloc_count() == 0);
     }
 
@@ -53,7 +54,7 @@ int main(void)
         TEST(msg.choice.sub->values_count == 1 && msg.choice.sub->values[0] == 7);
         TEST(msg.choice.sub->text != NULL && strcmp(msg.choice.sub->text, "x") == 0);
         TEST(msg.choice.sub->c == 42);
-        pb_release(TestMessage_fields, &msg);
+        pb_release(NULL /* Uses default allocator */, TestMessage_fields, &msg);
         TEST(get_alloc_count() == 0);
     }
 
@@ -66,7 +67,7 @@ int main(void)
         TEST(msg.choice.sub->has_b && msg.choice.sub->b == 6);
         TEST(msg.choice.sub->values_count == 0);
         TEST(msg.choice.sub->text != NULL && strcmp(msg.choice.sub->text, "x") == 0);
-        pb_release(TestMessage_fields, &msg);
+        pb_release(NULL /* Uses default allocator */, TestMessage_fields, &msg);
         TEST(get_alloc_count() == 0);
     }
 
@@ -78,7 +79,7 @@ int main(void)
         TEST(!msg.opt->has_a && msg.opt->has_b && msg.opt->b == 2);
         TEST(!msg.opt->has_c && msg.opt->c == 42);
         TEST(msg.opt->text == NULL);
-        pb_release(TestMessage_fields, &msg);
+        pb_release(NULL /* Uses default allocator */, TestMessage_fields, &msg);
         TEST(get_alloc_count() == 0);
     }
 
@@ -86,16 +87,17 @@ int main(void)
         /* Combining two messages with PB_DECODE_NOINIT merges them too. */
         const pb_byte_t data1[] = {OPT1};
         const pb_byte_t data2[] = {OPT2};
-        pb_istream_t stream;
+        pb_decode_ctx_t stream;
         TEST(decode(&msg, data1, sizeof(data1)));
-        stream = pb_istream_from_buffer(data2, sizeof(data2));
-        TEST(pb_decode_ex(&stream, TestMessage_fields, &msg, PB_DECODE_NOINIT));
+        pb_init_decode_ctx_for_buffer(&stream, data2, sizeof(data2));
+        stream.flags |= PB_DECODE_CTX_FLAG_NOINIT;
+        TEST(pb_decode(&stream, TestMessage_fields, &msg));
         TEST(msg.opt != NULL);
         TEST(msg.opt->has_a && msg.opt->a == 1);
         TEST(msg.opt->has_b && msg.opt->b == 2);
         TEST(msg.opt->values_count == 3);
         TEST(msg.opt->text != NULL && strcmp(msg.opt->text, "first") == 0);
-        pb_release(TestMessage_fields, &msg);
+        pb_release(&stream, TestMessage_fields, &msg);
         TEST(get_alloc_count() == 0);
     }
 

@@ -1,15 +1,15 @@
 # Check that callback fields inside malloc()ed messages
 # are correctly initialized.
 
-Import('env', 'malloc_env')
+Import('env')
+env.SkipTestIfFlag('PB_NO_MALLOC')
+env.SkipTestIfFlag('PB_NO_DEFAULT_ALLOCATOR')
 
 env.NanopbProto('callback_pointer')
 
-p = malloc_env.Program(["callback_pointer.c",
-                         "callback_pointer.pb.c",
-                         "$COMMON/pb_decode_with_malloc.o",
-                         "$COMMON/pb_common_with_malloc.o",
-                         "$COMMON/malloc_wrappers.o"])
+p = env.Program(["callback_pointer.c",
+                 "callback_pointer.pb.c",
+                 env['NANOPB_OBJS']])
 
 # Run test under valgrind if available
 kwargs = {}

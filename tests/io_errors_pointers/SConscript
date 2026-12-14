@@ -1,18 +1,23 @@
 # Simulate io errors when encoding and decoding
 
-Import("env", "malloc_env")
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_MALLOC')
+env.SkipTestIfFlag('PB_NO_STREAM_CALLBACK')
 
 c = Copy("$TARGET", "$SOURCE")
 env.Command("alltypes.proto", "#alltypes/alltypes.proto", c)
 env.Command("io_errors.c", "#io_errors/io_errors.c", c)
+env.Command("nolargemsg.options", "#alltypes/nolargemsg.options", c)
 
-env.NanopbProto(["alltypes", "alltypes.options"])
+extra_options = []
+if env.HasFlag('PB_NO_LARGEMSG'):
+    extra_options.append('nolargemsg.options')
+
+env.NanopbProto(["alltypes", "alltypes.options"] + extra_options)
 
 ioerr = env.Program(["io_errors.c", "alltypes.pb.c",
-                     "$COMMON/pb_encode_with_malloc.o",
-                     "$COMMON/pb_decode_with_malloc.o",
-                     "$COMMON/pb_common_with_malloc.o",
-                     "$COMMON/malloc_wrappers.o"])
+                     env['NANOPB_OBJS']])
 
 # Run tests under valgrind if available
 kwargs = {}
