@@ -1607,7 +1607,7 @@ static bool decode_callback_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type
             }
         }
 #elif !PB_NO_STRUCT_FIELD_CALLBACK
-        if (!handled && !pb_default_field_callback(ctx, NULL, iter))
+        if (!handled && !pb_default_field_callback(ctx, NULL, field))
         {
             status = false;
             break;
