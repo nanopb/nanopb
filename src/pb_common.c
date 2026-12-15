@@ -673,7 +673,7 @@ bool pb_walk(pb_walk_state_t *state)
 
             // Restore pData value for PB_WALK_NEXT_ITEM to work
             if (PB_HTYPE(iter->type) == PB_HTYPE_REPEATED &&
-                PB_LTYPE(iter->type) == PB_LTYPE_SUBMESSAGE &&
+                PB_LTYPE_IS_SUBMSG(iter->type) &&
                 PB_ATYPE(iter->type) != PB_ATYPE_CALLBACK &&
                 old_desc == iter->submsg_desc)
             {
