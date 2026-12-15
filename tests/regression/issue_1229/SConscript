@@ -1,0 +1,10 @@
+# Regression test for #1229:
+# A double field that appears only as an extension must get the same
+# sizeof(double) == 8 check as a double field in a message. Otherwise on
+# platforms with 4-byte double (AVR) decoding writes 8 bytes into it.
+
+Import("env")
+
+env.NanopbProto("doubleext.proto")
+env.Match(["doubleext.pb.c", "doubleext.expected"])
+env.Object("doubleext.pb.c")
