@@ -487,17 +487,30 @@ static bool field_present(const pb_field_iter_t *field)
                 // submessage is always present.
                 return true;
 
-            default:
-                // Varints, floats etc. can be checked byte-by-byte against 0
+            case PB_LTYPE_BOOL:
+            case PB_LTYPE_VARINT:
+            case PB_LTYPE_UVARINT:
+            case PB_LTYPE_SVARINT:
+            case PB_LTYPE_FIXED32:
+            case PB_LTYPE_FIXED64:
+                switch (field->data_size)
                 {
-                    pb_size_t i;
-                    const char *p = (const char*)field->pData;
-                    for (i = 0; i < field->data_size; i++)
-                    {
-                        if (p[i] != 0) return true;
-                    }
-                    return false;
+                    case sizeof(uint8_t): return *(uint8_t*)field->pData != 0;
+                    case sizeof(uint16_t): return *(uint16_t*)field->pData != 0;
+                    case sizeof(uint32_t): return *(uint32_t*)field->pData != 0;
+
+#if !PB_WITHOUT_64BIT
+                    case sizeof(uint64_t): return *(uint64_t*)field->pData != 0;
+#endif
+
+                    default:
+                        // All possible sizes should be handled above, but true is a safe default
+                        return true;
                 }
+
+            default:
+                // Shouldn't be reached, but true is a safe default
+                return true;
         }
     }
 
