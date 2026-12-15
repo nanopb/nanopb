@@ -1,0 +1,52 @@
+name: API and ABI compatibility
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - '.github/workflows/abi_compatibility.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'include/**'
+      - '.github/workflows/abi_compatibility.yml'
+
+jobs:
+  test_compatibility:
+    name: Test against the current major version ABI
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out code from GitHub
+        uses: actions/checkout@v7
+        with:
+          path: nanopb
+          fetch-depth: '0'
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install python3-protobuf protobuf-compiler scons
+
+      - name: Prepare ABI compatibility tree
+        working-directory: nanopb
+        run: |
+          major_version="$(sed -n 's/^#define NANOPB_VERSION "nanopb-\([0-9][0-9]*\)\..*/\1/p' include/nanopb/pb.h)"
+          test -n "$major_version"
+
+          abi_tag="abi_version_${major_version}"
+          git rev-parse --verify "${abi_tag}^{commit}"
+          git worktree add ../nanopb_abi "$abi_tag"
+
+          rm -rf ../nanopb_abi/src
+          cp -a src ../nanopb_abi/src
+          cp -a include ../nanopb_abi/include_new
+
+      - name: Build old tests with new headers and core
+        working-directory: nanopb_abi/tests
+        run: |
+          # Keep the trailing space: SCons appends its strict core flags to
+          # CORECFLAGS as a string rather than as a list.
+          scons CORECFLAGS="-I${GITHUB_WORKSPACE}/nanopb_abi/include_new "
