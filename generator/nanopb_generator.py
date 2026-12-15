@@ -4,7 +4,7 @@
 from __future__ import unicode_literals
 
 '''Generate header file for nanopb from a ProtoBuf FileDescriptorSet.'''
-nanopb_version = "nanopb-1.0.0-dev"
+nanopb_version = "nanopb-0.5.0-dev"
 
 import sys
 import re
