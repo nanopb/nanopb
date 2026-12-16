@@ -4,15 +4,14 @@ Nanopb - Protocol Buffers for Embedded Systems
 ![Latest change](https://github.com/nanopb/nanopb/actions/workflows/trigger_on_code_change.yml/badge.svg)
 ![Weekly build](https://github.com/nanopb/nanopb/actions/workflows/trigger_on_schedule.yml/badge.svg)
 
-Nanopb is a small code-size Protocol Buffers implementation in ansi C. It is
-especially suitable for use in microcontrollers, but fits any memory
-restricted system.
+Nanopb is a small code-size Protocol Buffers implementation for compilers supporting C99 or later.
+It is especially suitable for use in microcontrollers, but fits any memory restricted system.
+Nanopb can operate both without or with dynamic memory allocation.
 
-* **Homepage:** https://jpa.kapsi.fi/nanopb/
 * **Git repository:** https://github.com/nanopb/nanopb/
-* **Documentation:** https://jpa.kapsi.fi/nanopb/docs/
-* **Forum:** https://groups.google.com/forum/#!forum/nanopb
-* **Stable version downloads:** https://jpa.kapsi.fi/nanopb/download/
+* **Documentation:** https://nanopb.github.io/
+* **Forum:** [Google Groups](https://groups.google.com/forum/#!forum/nanopb) and [GitHub Discussions](https://github.com/nanopb/nanopb/discussions)
+* **Stable version downloads:** https://github.com/nanopb/nanopb/releases
 * **Pre-release binary packages:** https://github.com/nanopb/nanopb/actions/workflows/binary_packages.yml
 
 
@@ -20,13 +19,16 @@ Using the nanopb library
 ------------------------
 To use the nanopb library, you need to do two things:
 
-1. Compile your .proto files for nanopb, using `protoc`.
+1. Compile your .proto files for nanopb, using `python generator/nanopb_generator.py myproto.proto`.
 2. Include *pb_encode.c*, *pb_decode.c* and *pb_common.c* in your project.
 
 The easiest way to get started is to study the project in "examples/simple".
 It contains a Makefile, which should work directly under most Linux systems.
 However, for any other kind of build system, see the manual steps in
 README.txt in that folder.
+
+For more details, see [installation instructions](https://nanopb.github.io/installation.html)
+and [tutorial](https://nanopb.github.io/tutorial.html) in the documentation.
 
 
 Generating the headers
@@ -38,9 +40,6 @@ you need to generate `.pb.c` and `.pb.h` files from it:
     python generator/nanopb_generator.py myprotocol.proto  # For source checkout
     generator-bin/nanopb_generator myprotocol.proto        # For binary package
 
-(Note: For instructions for nanopb-0.3.9.x and older, see the documentation
-of that particular version [here](https://github.com/nanopb/nanopb/blob/maintenance_0.3/README.md))
-
 The binary packages for Windows, Linux and Mac OS X should contain all necessary
 dependencies, including Python, python-protobuf library and protoc. If you are
 using a git checkout or a plain source distribution, you will need to install
@@ -48,7 +47,7 @@ Python separately. Once you have Python, you can install the other dependencies
 with `pip install --upgrade protobuf grpcio-tools`.
 
 You can further customize the header generation by creating an `.options` file.
-See [documentation](https://jpa.kapsi.fi/nanopb/docs/concepts.html#modifying-generator-behaviour) for details.
+See [documentation](https://nanopb.github.io/reference_generator.html) for details.
 
 
 Running the tests
@@ -84,14 +83,14 @@ takes in the `.proto` files and outputs `.pb.c` definitions.
 
 There exist build rules for several systems:
 
-* **Makefiles**: `extra/nanopb.mk`, see `examples/simple`
-* **CMake**: `extra/FindNanopb.cmake`, see `examples/cmake`
-* **SCons**: `tests/site_scons` (generator only)
-* **Bazel**: `BUILD.bazel` in source root
-* **Conan**: `conanfile.py` in source root
-* **Meson**: `meson.build` in source root
-* **PlatformIO**: https://platformio.org/lib/show/431/Nanopb
-* **PyPI/pip**: https://pypi.org/project/nanopb/
+* **Makefiles**: `extra/nanopb.mk`, see `examples/simple` and [documentation](https://nanopb.github.io/build_makefile.html)
+* **CMake**: `extra/FindNanopb.cmake`, see `build-tests/cmake_simple` and [documentation](https://nanopb.github.io/build_cmake.html)
+* **SCons**: `tests/site_scons` (generator only, used for nanopb's own test cases)
+* **Bazel**: `BUILD.bazel` in source root, see [documentation](https://nanopb.github.io/build_bazel.html)
+* **Conan**: `conanfile.py` in source root, see [documentation](https://nanopb.github.io/build_conan.html)
+* **Meson**: `meson.build` in source root, see [documentation](https://nanopb.github.io/build_swift.html)
+* **PlatformIO**: https://platformio.org/lib/show/431/Nanopb, see [documentation](https://nanopb.github.io/build_platformio.html)
+* **PyPI/pip**: https://pypi.org/project/nanopb/ (generator only)
 * **vcpkg**: https://vcpkg.io/en/package/nanopb
 
 And also integration to platform interfaces:
