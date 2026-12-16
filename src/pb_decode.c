@@ -480,7 +480,7 @@ static bool pb_decode_uvarint_from_buffer(pb_decode_ctx_t *ctx, pb_size_t availa
         {
             *dest = result;
             ctx->rdpos += len;
-            ctx->bytes_left -= len;
+            ctx->bytes_left -= (pb_size_t)len;
             return true;
         }
     }
