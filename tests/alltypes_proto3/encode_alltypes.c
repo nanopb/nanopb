@@ -97,6 +97,11 @@ int main(int argc, char **argv)
         pb_encode_ctx_t stream;
         pb_init_encode_ctx_for_buffer(&stream, buffer, sizeof(buffer));
 
+#ifdef ENCODE_CTX_FLAGS
+        /* Extra encode flags, set by tests/encode_implicit_present */
+        stream.flags |= ENCODE_CTX_FLAGS;
+#endif
+
         /* Now encode it and check if we succeeded. */
         if (pb_encode(&stream, AllTypes_fields, &alltypes))
         {

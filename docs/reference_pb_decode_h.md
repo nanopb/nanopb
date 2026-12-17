@@ -191,7 +191,7 @@ They can be set by user before calling `pb_decode()`.
 
 |                                      |                                                        |
 |--------------------------------------|--------------------------------------------------------|
-| `PB_DECODE_CTX_FLAG_NOINIT`          | Do not initialize fields before decoding. Any fields not present in input data retain their previous values in the structure.
+| `PB_DECODE_CTX_FLAG_NOINIT`          | Do not initialize fields before decoding. Any fields not present in input data retain their previous values in the structure. Proto3 fields with zero value are normally not in the input data: to overwrite the previous values with zeros, encode with `PB_ENCODE_CTX_FLAG_IMPLICIT_PRESENT`.
 | `PB_DECODE_CTX_FLAG_DELIMITED`       | Read varint length before the message. Corresponds to `parseDelimitedFrom()` in Google's protobuf API.
 | `PB_DECODE_CTX_FLAG_NO_VALIDATE_UTF8`| By default strings are validated to be UTF-8 encoded data. This flag disables the validation. Alternatively `PB_NO_VALIDATE_UTF8` build option can disable it globally.
 

@@ -434,7 +434,7 @@ static bool checkreturn encode_basic_field(pb_encode_ctx_t *ctx, const pb_field_
 }
 
 /* Check if field is present */
-static bool field_present(const pb_field_iter_t *field)
+static bool field_present(const pb_encode_ctx_t *ctx, const pb_field_iter_t *field)
 {
     if (field->pData == NULL)
         return false;
@@ -466,6 +466,13 @@ static bool field_present(const pb_field_iter_t *field)
             return true;
         }
 #endif
+
+        if (ctx->flags & PB_ENCODE_CTX_FLAG_IMPLICIT_PRESENT)
+        {
+            // Encode also zero values, so that the decoder can tell
+            // a zero value from a field that is not in the message.
+            return true;
+        }
 
         switch (PB_LTYPE(field->type))
         {
@@ -566,7 +573,7 @@ static pb_walk_retval_t encode_all_fields(pb_encode_ctx_t *ctx, pb_walk_state_t 
             continue;
         }
 
-        if (!field_present(iter))
+        if (!field_present(ctx, iter))
         {
             if (PB_HTYPE(iter->type) == PB_HTYPE_REQUIRED)
             {

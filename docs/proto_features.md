@@ -17,10 +17,10 @@ Internally the encoding of all versions is very similar, and most of the differe
 |-------------------|-------------|--------------------|---------------------|
 |`proto2`           |`required`   | `int32_t field;`   | Always present on encoding, error message if missing on decode.
 |`proto2` / `proto3`|`optional`   | `bool has_field;` `int32_t field;` | Present if `has_field` is true.
-|`proto3`           |(singular)   | `int32_t field;`   | Present if non-zero.
+|`proto3`           |(singular)   | `int32_t field;`   | Present if non-zero, or always with encode context flag `PB_ENCODE_CTX_FLAG_IMPLICIT_PRESENT`.
 |(any)              |`repeated`   | `pb_size_t field_count;` `int32_t field[...];` | Present if count is non-zero.
 
-Field presence rules in nanopb can be customized with generator option `proto3` and build option `PB_NO_REQUIRED_FIELD_CHECK`.
+Field presence rules in nanopb can be customized with generator option `proto3`, build option `PB_NO_REQUIRED_FIELD_CHECK` and encode context flag `PB_ENCODE_CTX_FLAG_IMPLICIT_PRESENT`.
 
 ## Numerical data types
 
