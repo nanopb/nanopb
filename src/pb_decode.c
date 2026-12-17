@@ -1257,6 +1257,10 @@ static bool checkreturn decode_scalar_field(pb_decode_ctx_t *ctx, pb_field_iter_
         }
 #endif
     }
+    else
+    {
+        PB_OPT_ASSERT(field->pData != NULL);
+    }
 
     return decode_basic_field(ctx, field);
 }
@@ -1931,7 +1935,7 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
                     *(void**)iter->pField = NULL;
                 }
             }
-            else if (iter->pData)
+            else
             {
                 // Clear any data that may have been decoded for another oneof field
                 // that has come before this field.
