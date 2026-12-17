@@ -81,7 +81,7 @@ void print_history(pb_decode_ctx_t *stream, pb_size_t position)
     
     printf("LATEST BYTES READ (%u to %u): ", (unsigned)position, (unsigned)end_position);
     
-    for (i = position; i <= end_position; i++)
+    for (i = position; i < end_position; i++)
     {
         printf("%02x ", history_ptr[i - oldest_pos]);
     }
@@ -195,13 +195,13 @@ bool raw_decode(pb_decode_ctx_t *stream, const char *indent)
                         printf("%sfield %d: recursive decode failed, continuing with upper level\n\n",
                                indent, (int)tag);
                     }
+                }
                     
-                    pb_decode_close_substream(stream, old_length);
+                pb_decode_close_substream(stream, old_length);
 
 #if !PB_NO_ERRMSG
-                    stream->errmsg = NULL;
+                stream->errmsg = NULL;
 #endif
-                }
             }
         }
         else
