@@ -18,9 +18,16 @@ env.Command("alltypes.pb.cxx", "$BUILD/alltypes/alltypes.pb.c", c)
 env.Command("encode_alltypes.cxx", "$BUILD/alltypes/encode_alltypes.c", c)
 env.Command("decode_alltypes.cxx", "$BUILD/alltypes/decode_alltypes.c", c)
 
+# Build the core
+strict = env.Clone()
+strict.Prepend(CPPPATH = strict['COREINCPATH'])
+core_dec = strict.Object("pb_decode.o", "pb_decode.cxx")
+core_enc = strict.Object("pb_encode.o", "pb_encode.cxx")
+core_common = strict.Object("pb_common.o", "pb_common.cxx")
+
 # Now build and run the test normally.
-enc = env.Program(["encode_alltypes.cxx", "alltypes.pb.cxx", "pb_encode.cxx", "pb_common.cxx"])
-dec = env.Program(["decode_alltypes.cxx", "alltypes.pb.cxx", "pb_decode.cxx", "pb_common.cxx"])
+enc = env.Program(["encode_alltypes.cxx", "alltypes.pb.cxx", core_enc, core_common])
+dec = env.Program(["decode_alltypes.cxx", "alltypes.pb.cxx", core_dec, core_common])
 
 env.RunTest(enc)
 env.RunTest([dec, "encode_alltypes.output"])

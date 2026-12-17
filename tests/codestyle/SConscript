@@ -7,7 +7,7 @@ env.Match('splint/pb_encode.matched', ['$NANOPB/src/pb_encode.c', 'codestyle.exp
 env.Match('splint/pb_common.matched', ['$NANOPB/src/pb_common.c', 'codestyle.expected'])
 
 if env.WhereIs('splint'):
-    env.Append(SPLINT_ARGS = '-I$NANOPB_INCLUDE ')
+    env.Append(SPLINT_ARGS = '-I$COREINCPATH ')
     env.Command('pb_decode.splint', '$NANOPB/src/pb_decode.c',
         'splint $SPLINT_ARGS -f codestyle/splint.rc $SOURCE 2> $TARGET')
 
@@ -20,7 +20,7 @@ if env.WhereIs('splint'):
 if env.WhereIs('cppcheck'):
     env.Append(CPPCHECK_ARGS = '-UPB_SYSTEM_HEADER ')
     env.Append(CPPCHECK_ARGS = '-D_ONE_CONFIG ')
-    env.Append(CPPCHECK_ARGS = '-I$NANOPB_INCLUDE ')
+    env.Append(CPPCHECK_ARGS = '-I$COREINCPATH ')
     env.Append(CPPCHECK_ARGS = '--check-level=exhaustive --inline-suppr ')
     env.Append(CPPCHECK_ARGS = '--std=c99 --enable=warning --inconclusive ')
 
@@ -35,7 +35,7 @@ if env.WhereIs('cppcheck'):
 
 if env.WhereIs('clang-tidy'):
     env.Append(CLANGTIDY_ARGS = '-warnings-as-errors=\'*\' ')
-    env.Append(CLANGTIDY_CCFLAGS = '-std=c99 -I$NANOPB_INCLUDE ')
+    env.Append(CLANGTIDY_CCFLAGS = '-std=c99 -I$COREINCPATH ')
 
     for flag in env.get('PBFLAGS', '').split():
         env.Append(CLANGTIDY_CCFLAGS = ' -D%s=1 ' % flag)
