@@ -11,6 +11,7 @@ on:
       - '**.proto'
       - '**.mk'
       - '**.cmake'
+      - '.github/workflows/trigger_on_code_change.yml'
   pull_request:
     paths:
       - '**.c'
@@ -21,6 +22,7 @@ on:
       - '**.proto'
       - '**.mk'
       - '**.cmake'
+      - '.github/workflows/trigger_on_code_change.yml'
 
 jobs:
   smoke_test:
@@ -45,12 +47,14 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install protobuf-compiler splint valgrind clang-tidy cppcheck
-          python3 -m pip install --user --upgrade scons protobuf grpcio-tools pyinstaller
-          python3 -c 'import google.protobuf; print(google.protobuf.__file__)'
+          sudo apt-get install splint valgrind clang-tidy cppcheck
+          python3 -m venv venv
+          venv/bin/python3 -m pip install --upgrade scons protobuf grpcio-tools pyinstaller
+          venv/bin/python3 -c 'import google.protobuf; print(google.protobuf.__file__)'
 
       - name: Run tests
         run: |
+          source venv/bin/activate
           cd nanopb/tests
           scons
   
