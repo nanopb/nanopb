@@ -249,7 +249,7 @@ bool pb_read(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count);
 
 /* Allocate storage for 'array_size' entries each of 'data_size' bytes.
  * Uses either the allocator defined by ctx or the default allocator.
- * ctx can be NULL.
+ * If PB_NO_DEFAULT_ALLOCATOR is not set, ctx can be NULL to use the default allocator.
  *
  * Pointer to the allocated memory is stored in '*ptr'.
  *
@@ -257,11 +257,13 @@ bool pb_read(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count);
  * During realloc, the value of '*ptr' may change (old data is copied to new storage).
  *
  * On failure, false is returned and '*ptr' remains unchanged.
+ * If ctx is given, error message is set to it.
  */
 bool pb_allocate_field(pb_decode_ctx_t *ctx, void **ptr, pb_size_t data_size, pb_size_t array_size);
 
 /* Release storage previously allocated by pb_allocate_field().
  * Uses either the allocator defined by ctx or the default allocator.
+ * If PB_NO_DEFAULT_ALLOCATOR is not set, ctx can be NULL to use the default allocator.
  * If ptr is NULL, does nothing.
  */
 void pb_release_field(pb_decode_ctx_t *ctx, void *ptr);

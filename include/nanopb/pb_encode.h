@@ -195,19 +195,15 @@ bool pb_get_encoded_size_s(pb_size_t *size, const pb_msgdesc_t *msgdesc,
  * Functions for manipulating streams *
  **************************************/
 
-/* Create an encode context for reading from a memory buffer.
- *
+/* Create an encode context for writing to a memory buffer.
  * The number of bytes written can be found in ctx.bytes_written after
  * encoding the message.
- *
- * Alternatively, you can use a custom stream that writes directly to e.g.
- * a file or a network socket.
  */
 void pb_init_encode_ctx_for_buffer(pb_encode_ctx_t *ctx, pb_byte_t *buf, pb_size_t bufsize);
 
 #if !PB_NO_STREAM_CALLBACK
 /* Create encode context for a stream with a callback function.
- * State is a free pointer for use by the callback.
+ * stream_callback_state is a free pointer for use by the callback.
  * A memory buffer can optionally be provided for caching.
  */
 void pb_init_encode_ctx_for_callback(pb_encode_ctx_t *ctx,

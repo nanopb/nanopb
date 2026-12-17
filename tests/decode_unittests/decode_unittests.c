@@ -268,13 +268,11 @@ int main()
         TEST((S(&s,"\x05xxxxx"), pb_dec_bytes(&s, &f) && d.size == 5))
         TEST((S(&s,"\x05xxxx"), !pb_dec_bytes(&s, &f)))
 
-        /* Note: the size limit on bytes-fields is not strictly obeyed, as
-         * the compiler may add some padding to the struct. Using this padding
-         * is not a very good thing to do, but it is difficult to avoid when
-         * we use only a single uint8_t to store the size of the field.
-         * Therefore this tests against a 10-byte string, while otherwise even
-         * 6 bytes should error out.
-         */
+        // Note: Actual PB_DS_PB_LTYPE_BYTES() macro uses a smarter way that properly
+        // takes into account padding bytes in the bytes field. That is tested later
+        // in this file in section "Testing pb_decode with bytes fields".
+        // For this low-level test, just check that exceedingly overlength bytes are
+        // rejected.
         TEST((S(&s,"\x10xxxxxxxxxx"), !pb_dec_bytes(&s, &f)))
     }
 
