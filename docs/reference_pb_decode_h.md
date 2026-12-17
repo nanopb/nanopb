@@ -45,6 +45,20 @@ to a zero value. Setting the context flag `PB_DECODE_CTX_FLAG_NOINIT` skips the 
 This can be used for [merging protobuf messages](https://protobuf.dev/programming-guides/encoding/#last-one-wins)
 or if you have already initialized the structure.
 
+With `PB_DECODE_CTX_FLAG_NOINIT`:
+
+* The decoder does not set default values: a field that is not in the input keeps its previous value.
+  Exception: when the input has a member of a oneof, the previous member of that oneof is cleared.
+* A new submessage gets zero and default values before its fields are decoded: a new entry of a
+  repeated field with a `count` field, a new `FT_POINTER` submessage or array entry, and a new member of a oneof.
+* A repeated field with a `count` field gets the decoded entries after its existing entries.
+* A static [fixed count array](proto_features.md#fixed-count-arrays) gets the decoded entries by index,
+  from the first entry. The decoded fields of a submessage entry are merged into the existing entry.
+* When the input has an `FT_POINTER` fixed count array that already has a value, decoding fails with
+  `"array overflow"`.
+
+A decoded static string always sets the rest of its `char` array to zero.
+
 #### Dynamic allocation
 If the [generator options](reference_generator.md) have been used to set fields to `FT_POINTER` type,
 this function will allocate storage for them. The allocation will use either the `ctx->allocator` or the default allocator (by default `realloc()`).

@@ -53,3 +53,25 @@ message Message8 {
   repeated string names = 3 [(nanopb).max_size = 8, (nanopb).max_count = 2, (nanopb).fixed_count = true];
   optional uint32 marker = 4;
 }
+
+message Entry {
+  optional int32 a = 1;
+  optional int32 b = 2;
+}
+
+message EntryWithDefault {
+  optional int32 a = 1;
+  optional int32 b = 2;
+  optional int32 c = 3 [default = 7];
+}
+
+message Message9 {
+  repeated Entry entries = 1 [(nanopb).max_count = 2, (nanopb).fixed_count = true];
+  repeated EntryWithDefault entries_def = 2 [(nanopb).max_count = 2, (nanopb).fixed_count = true];
+  optional int32 level = 3 [default = 5];
+  optional string name = 4 [(nanopb).max_size = 16];
+}
+
+message Message10 {
+  repeated EntryWithDefault entries = 1 [(nanopb).type = FT_POINTER, (nanopb).max_count = 2, (nanopb).fixed_count = true];
+}

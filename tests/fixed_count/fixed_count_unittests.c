@@ -296,6 +296,44 @@ int main()
       TEST(COMPARE_ERRMSG(&stream, "array overflow"));
       TEST(get_alloc_count() == 0);
     }
+
+    {
+      pb_byte_t input[] = {0x0a, 0x03, 0x0a, 0x01, 'a', 0x12, 0x01, 'b'};
+      pb_decode_ctx_t stream;
+      Message7 msg = Message7_init_zero;
+
+      COMMENT("Test NOINIT decoding into a pointer fixarray that has a value");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(pb_decode(&stream, Message7_fields, &msg));
+      TEST(get_alloc_count() > 0);
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      stream.flags |= PB_DECODE_CTX_FLAG_NOINIT;
+      TEST(!pb_decode(&stream, Message7_fields, &msg));
+      TEST(COMPARE_ERRMSG(&stream, "array overflow"));
+      TEST(get_alloc_count() == 0);
+    }
+
+#if !PB_NO_DEFAULT_VALUES
+    {
+      /* entries { a: 1 } entries { a: 2 } */
+      pb_byte_t input[] = {0x0a, 0x02, 0x08, 0x01, 0x0a, 0x02, 0x08, 0x02};
+      pb_decode_ctx_t stream;
+      Message10 msg = Message10_init_zero;
+
+      COMMENT("Test NOINIT into a new pointer fixarray gives the default values");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      stream.flags |= PB_DECODE_CTX_FLAG_NOINIT;
+      TEST(pb_decode(&stream, Message10_fields, &msg));
+      TEST(msg.entries != NULL);
+      TEST((*msg.entries)[0].a == 1 && (*msg.entries)[0].c == 7);
+      TEST((*msg.entries)[1].a == 2 && (*msg.entries)[1].c == 7);
+      pb_release(&stream, Message10_fields, &msg);
+      TEST(get_alloc_count() == 0);
+    }
+#endif
 #endif
 
     {
@@ -313,6 +351,113 @@ int main()
       TEST(memcmp(&msg.values, &zero.values, sizeof(msg.values)) == 0);
       TEST(memcmp(&msg.data, &zero.data, sizeof(msg.data)) == 0);
       TEST(memcmp(&msg.names, &zero.names, sizeof(msg.names)) == 0);
+    }
+
+    {
+      /* values: 1, 2, 3, names: "a", "b", values: 4, 5, 6 */
+      pb_byte_t input[] = {0x08, 0x01, 0x08, 0x02, 0x08, 0x03,
+                           0x1a, 0x01, 'a', 0x1a, 0x01, 'b',
+                           0x08, 0x04, 0x08, 0x05, 0x08, 0x06};
+      pb_decode_ctx_t stream;
+      Message8 msg = Message8_init_zero;
+
+      COMMENT("Test static fixarray replaces its entries when the field occurs again");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(pb_decode(&stream, Message8_fields, &msg));
+      TEST(msg.values[0] == 4 && msg.values[1] == 5 && msg.values[2] == 6);
+      TEST(strcmp(msg.names[0], "a") == 0 && strcmp(msg.names[1], "b") == 0);
+    }
+
+    {
+      /* entries { a: 1 } entries { a: 2 } entries_def { a: 3 } entries_def { a: 4 } */
+      pb_byte_t input[] = {0x0a, 0x02, 0x08, 0x01, 0x0a, 0x02, 0x08, 0x02,
+                           0x12, 0x02, 0x08, 0x03, 0x12, 0x02, 0x08, 0x04};
+      pb_decode_ctx_t stream;
+      Message9 msg = Message9_init_default;
+      int i;
+
+      COMMENT("Test NOINIT merges the decoded fields into static fixarray entries");
+
+      for (i = 0; i < 2; i++)
+      {
+        msg.entries[i].has_b = true;
+        msg.entries[i].b = 10 + i;
+        msg.entries_def[i].has_b = true;
+        msg.entries_def[i].b = 20 + i;
+        msg.entries_def[i].has_c = true;
+        msg.entries_def[i].c = 30 + i;
+      }
+      msg.has_level = true;
+      msg.level = 1;
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      stream.flags |= PB_DECODE_CTX_FLAG_NOINIT;
+      TEST(pb_decode(&stream, Message9_fields, &msg));
+      TEST(msg.entries[0].a == 1 && msg.entries[0].has_b && msg.entries[0].b == 10);
+      TEST(msg.entries[1].a == 2 && msg.entries[1].has_b && msg.entries[1].b == 11);
+      TEST(msg.entries_def[0].a == 3 && msg.entries_def[0].has_b && msg.entries_def[0].b == 20);
+      TEST(msg.entries_def[0].has_c && msg.entries_def[0].c == 30);
+      TEST(msg.entries_def[1].a == 4 && msg.entries_def[1].has_b && msg.entries_def[1].b == 21);
+      TEST(msg.entries_def[1].has_c && msg.entries_def[1].c == 31);
+
+      COMMENT("Test NOINIT does not set default values");
+      TEST(msg.has_level && msg.level == 1);
+
+#if !PB_NO_DEFAULT_VALUES
+      COMMENT("Test without NOINIT the fixarray entries get their default values");
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(pb_decode(&stream, Message9_fields, &msg));
+      TEST(msg.entries[0].a == 1 && !msg.entries[0].has_b);
+      TEST(msg.entries_def[0].a == 3 && !msg.entries_def[0].has_b);
+      TEST(!msg.entries_def[0].has_c && msg.entries_def[0].c == 7);
+      TEST(!msg.has_level && msg.level == 5);
+#endif
+    }
+
+#if !PB_NO_DEFAULT_VALUES
+    {
+      /* entries_def { a: 3 } entries_def { a: 4 } entries { a: 1 } entries { a: 2 }
+       * entries_def { b: 5 } entries_def { b: 6 } */
+      pb_byte_t input[] = {0x12, 0x02, 0x08, 0x03, 0x12, 0x02, 0x08, 0x04,
+                           0x0a, 0x02, 0x08, 0x01, 0x0a, 0x02, 0x08, 0x02,
+                           0x12, 0x02, 0x10, 0x05, 0x12, 0x02, 0x10, 0x06};
+      pb_decode_ctx_t stream;
+      Message9 msg = Message9_init_zero;
+
+      COMMENT("Test without NOINIT a fixarray entry with default values is reset when the field occurs again");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(pb_decode(&stream, Message9_fields, &msg));
+      TEST(!msg.entries_def[0].has_a && msg.entries_def[0].b == 5 && msg.entries_def[0].c == 7);
+      TEST(!msg.entries_def[1].has_a && msg.entries_def[1].b == 6 && msg.entries_def[1].c == 7);
+    }
+#endif
+
+    {
+      /* name: "Sub" */
+      pb_byte_t input_once[] = {0x22, 0x03, 'S', 'u', 'b'};
+      /* name: "Speaker Descr", then name: "Sub" */
+      pb_byte_t input_twice[] = {0x22, 0x0d, 'S', 'p', 'e', 'a', 'k', 'e', 'r', ' ', 'D', 'e', 's', 'c', 'r',
+                                 0x22, 0x03, 'S', 'u', 'b'};
+      pb_decode_ctx_t stream;
+      Message9 msg = Message9_init_zero;
+      const char expected[sizeof(msg.name)] = "Sub";
+
+      COMMENT("Test decoded string clears the end of the old value with NOINIT");
+
+      msg.has_name = true;
+      strcpy(msg.name, "Speaker Descr");
+      pb_init_decode_ctx_for_buffer(&stream, input_once, sizeof(input_once));
+      stream.flags |= PB_DECODE_CTX_FLAG_NOINIT;
+      TEST(pb_decode(&stream, Message9_fields, &msg));
+      TEST(memcmp(msg.name, expected, sizeof(expected)) == 0);
+
+      COMMENT("Test decoded string clears the end of an earlier value in the input");
+
+      pb_init_decode_ctx_for_buffer(&stream, input_twice, sizeof(input_twice));
+      TEST(pb_decode(&stream, Message9_fields, &msg));
+      TEST(memcmp(msg.name, expected, sizeof(expected)) == 0);
     }
 
     if (status != 0)

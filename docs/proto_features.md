@@ -151,6 +151,8 @@ These do not occur in the normal protobuf encoding order, but are technically va
 If multiple fixed_count arrays are interlaced in the encoded data, nanopb will reject the message.
 
 Protobuf message merge behavior of fixed count fields differs on whether they use static or dynamic allocation. For normal, non-fixed-count fields, the [merge operation](https://protobuf.dev/programming-guides/encoding/#last-one-wins) would concatenate the arrays. For fixed count fields, this should result in a decoding error. However, the error is only returned for `FT_POINTER` fields, while `FT_STATIC` fixed count arrays simply replace the prior value.
+For submessage entries, the decoded fields are merged into the prior entry at the same index.
+Exception: without `PB_DECODE_CTX_FLAG_NOINIT`, an entry whose message has default values is first set to its default values.
 
 ## Map fields
 

@@ -1685,7 +1685,14 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
             return PB_WALK_EXIT_ERR;
 
         *(pb_size_t*)field->pSize += 1;
-        need_init = true;
+
+        // With PB_DECODE_CTX_FLAG_NOINIT, an entry of a static fixed count
+        // array keeps its previous content, and the decoded fields are
+        // merged into it, as for a singular submessage.
+        bool noinit_fixarray = (ctx->flags & PB_DECODE_CTX_FLAG_NOINIT) != 0 &&
+                               (field->type & PB_TYPE_FLAG_FIXARRAY) != 0 &&
+                               PB_ATYPE(field->type) == PB_ATYPE_STATIC;
+        need_init = !noinit_fixarray;
     }
     else if (!field->pData)
     {
@@ -2696,6 +2703,11 @@ static bool checkreturn pb_dec_string(pb_decode_ctx_t *ctx, const pb_field_iter_
     {
         if (alloc_size > field->data_size)
             PB_RETURN_ERROR(ctx, "string overflow");
+
+        // Clear the bytes after the terminator. The field can hold an older
+        // value (PB_DECODE_CTX_FLAG_NOINIT, or the same field earlier in the
+        // input), and a shorter string would leave the end of it there.
+        memset(dest + alloc_size, 0, (size_t)(field->data_size - alloc_size));
     }
     
     dest[size] = 0;
