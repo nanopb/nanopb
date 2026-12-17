@@ -28,11 +28,13 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python3 -m pip install --user --upgrade scons protobuf grpcio-tools pyinstaller
-          python3 -c 'import google.protobuf; print(google.protobuf.__file__)'
+          python3 -m venv venv
+          venv/bin/python3 -m pip install --upgrade scons protobuf grpcio-tools pyinstaller
+          venv/bin/python3 -c 'import google.protobuf; print(google.protobuf.__file__)'
 
       - name: Build binary package
         run: |
+          source venv/bin/activate
           cd nanopb
           git clean -dxf
           tools/make_linux_package.sh
@@ -51,7 +53,7 @@ jobs:
         run: |
           tar xzf nanopb/dist/*.tar.gz
           cd nanopb-*/tests
-          python3 -m SCons
+          ../../venv/bin/python3 -m SCons
 
       - name: Test examples
         run: |
@@ -87,12 +89,14 @@ jobs:
       - name: Install dependencies
         shell: bash
         run: |
-          python3 -m pip install --user --upgrade scons protobuf grpcio-tools pyinstaller
-          python3 -c 'import google.protobuf; print(google.protobuf.__file__)'
+          python3 -m venv venv
+          venv/Scripts/python.exe -m pip install --upgrade scons protobuf grpcio-tools pyinstaller
+          venv/Scripts/python.exe -c 'import google.protobuf; print(google.protobuf.__file__)'
 
       - name: Build binary package
         shell: bash
         run: |
+          source venv/Scripts/activate
           cd nanopb
           git clean -dxf
           tools/make_windows_package.sh
@@ -113,7 +117,7 @@ jobs:
           powershell "Expand-Archive nanopb/dist/*.zip"
           ls
           cd nanopb-*/nanopb-*/tests
-          python3 -m SCons
+          ../../../venv/Scripts/python.exe -m SCons
 
   build_macos:
     name: Build binary on macOS 15 (${{ matrix.architecture }})
