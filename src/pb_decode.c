@@ -1070,8 +1070,14 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_defaults_walk_cb(pb_walk_state_t *state)
 
     if (iter->descriptor->default_value)
     {
-        // Field default values are stored as a protobuf stream
-        pb_init_decode_ctx_for_buffer(&defctx, iter->descriptor->default_value, iter->descriptor->struct_size * 4);
+        // Field default values are stored as a protobuf stream that ends with a '0' byte.
+        // After the last default value is processed, tag is gets decoded as '0'.
+        // This doesn't match any real fields, so we don't need to explicitly check the end.
+        // Downside of this is that the length of the default value stream is not known here.
+        // This uses struct_size * 16 as an approximate upper bound, just as a safe limit if
+        // the termination would somehow not work. An int8_t varint field with negative default
+        // value can take up to 5 bytes for tag and 10 bytes for value.
+        pb_init_decode_ctx_for_buffer(&defctx, iter->descriptor->default_value, iter->descriptor->struct_size * 16);
         if (!pb_decode_tag(&defctx, &wire_type, &tag, &eof))
         {
             return PB_WALK_EXIT_ERR;
