@@ -97,3 +97,8 @@ message Message12 {
   optional Message11 msg = 1;
   optional Message11 pointer_msg = 2 [(nanopb).type = FT_POINTER];
 }
+
+message Message13 {
+  repeated uint32 values = 1 [(nanopb).max_count = 3, (nanopb).fixed_count = true];
+  repeated uint32 callback_values = 2 [(nanopb).type = FT_CALLBACK, (nanopb).max_count = 2, (nanopb).fixed_count = true];
+}

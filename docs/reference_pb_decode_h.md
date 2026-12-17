@@ -47,19 +47,16 @@ or if you have already initialized the structure.
 
 With `PB_DECODE_CTX_FLAG_NOINIT`:
 
-* The decoder does not set default values: a field that is not in the input keeps its previous value.
-  Exception: when the input has a member of a oneof, the previous member of that oneof is cleared.
-* A new submessage gets zero and default values before its fields are decoded: a new entry of a
-  repeated field with a `count` field, a new `FT_POINTER` submessage or array entry, and a new member of a oneof.
+* The decoder does not set default values in the existing structure: a field that is not in the input keeps its previous value.
+  Exception: when the input has a different member of a oneof, the previous member is cleared.
+* A new submessage gets zero and default values before its fields are decoded.
+  A new submessage is a new entry of a repeated field with a `count` field, a new `FT_POINTER` submessage or array entry, or a new member of a oneof.
+  Other static submessages are not new: they keep their previous content, also when their `has_` field is false.
 * A repeated field with a `count` field gets the decoded entries after its existing entries.
-* A static [fixed count array](proto_features.md#fixed-count-arrays) gets the decoded entries by index,
-  from the first entry.
-* When the input has an `FT_POINTER` fixed count array that already has a value, decoding fails with
-  `"array overflow"`.
+* For fixed count arrays, see [Fixed count arrays](proto_features.md#fixed-count-arrays).
+* When `pb_decode()` releases the structure after a decoding error (see [Dynamic allocation](#dynamic-allocation)), it also releases the `FT_POINTER` fields that were set before the call.
 
-With and without `PB_DECODE_CTX_FLAG_NOINIT`, the decoded fields of a submessage entry of a static
-fixed count array are merged into the existing entry, and a decoded static string sets the rest of its
-`char` array to zero.
+With and without `PB_DECODE_CTX_FLAG_NOINIT`, a decoded static string sets the rest of its `char` array to zero.
 
 #### Dynamic allocation
 If the [generator options](reference_generator.md) have been used to set fields to `FT_POINTER` type,

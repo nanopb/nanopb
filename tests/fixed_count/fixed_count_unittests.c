@@ -58,6 +58,90 @@ int main()
     }
 
     {
+      /* values: 1, 2, 3, marker: 1, values: 4, 5, 6 */
+      pb_byte_t unpacked[] = {0x08, 0x01, 0x08, 0x02, 0x08, 0x03, 0x20, 0x01,
+                              0x08, 0x04, 0x08, 0x05, 0x08, 0x06};
+      /* values: [1, 2, 3], marker: 1, values: [4, 5, 6] */
+      pb_byte_t packed[] = {0x0a, 0x03, 0x01, 0x02, 0x03, 0x20, 0x01,
+                            0x0a, 0x03, 0x04, 0x05, 0x06};
+      pb_decode_ctx_t stream;
+      Message8 msg = Message8_init_zero;
+
+      COMMENT("Test static fixarray again after other field");
+
+      pb_init_decode_ctx_for_buffer(&stream, unpacked, sizeof(unpacked));
+      TEST(!pb_decode(&stream, Message8_fields, &msg) && COMPARE_ERRMSG(&stream, "array overflow"));
+
+      pb_init_decode_ctx_for_buffer(&stream, packed, sizeof(packed));
+      TEST(!pb_decode(&stream, Message8_fields, &msg) && COMPARE_ERRMSG(&stream, "array overflow"));
+
+      /* values: 1, 2, marker: 1, values: 3, 4 (four entries, count is 3) */
+      {
+        pb_byte_t too_many[] = {0x08, 0x01, 0x08, 0x02, 0x20, 0x01, 0x08, 0x03, 0x08, 0x04};
+        pb_init_decode_ctx_for_buffer(&stream, too_many, sizeof(too_many));
+        TEST(!pb_decode(&stream, Message8_fields, &msg) && COMPARE_ERRMSG(&stream, "array overflow"));
+      }
+
+      /* values: 1, data: "a", "b" (values is not complete) */
+      {
+        pb_byte_t interlaced[] = {0x08, 0x01, 0x12, 0x01, 0x61, 0x12, 0x01, 0x62};
+        pb_init_decode_ctx_for_buffer(&stream, interlaced, sizeof(interlaced));
+        TEST(!pb_decode(&stream, Message8_fields, &msg) && COMPARE_ERRMSG(&stream, "fixed_count mismatch"));
+      }
+    }
+
+    {
+      /* values: 1, 2, 3, callback_values: 5, 6, values: 4, 5, 6 */
+      pb_byte_t input[] = {0x08, 0x01, 0x08, 0x02, 0x08, 0x03, 0x10, 0x05, 0x10, 0x06,
+                           0x08, 0x04, 0x08, 0x05, 0x08, 0x06};
+      pb_decode_ctx_t stream;
+      Message13 msg = Message13_init_zero;
+
+      COMMENT("Test FT_CALLBACK fixarray between");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(!pb_decode(&stream, Message13_fields, &msg) && COMPARE_ERRMSG(&stream, "array overflow"));
+    }
+
+    {
+      /* values: 1, marker: 1, values: 2, 3 */
+      pb_byte_t input[] = {0x08, 0x01, 0x20, 0x01, 0x08, 0x02, 0x08, 0x03};
+      pb_decode_ctx_t stream;
+      Message8 msg = Message8_init_zero;
+
+      COMMENT("Test static fixarray split by other field");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(pb_decode(&stream, Message8_fields, &msg));
+      TEST(msg.values[0] == 1 && msg.values[1] == 2 && msg.values[2] == 3);
+      TEST(msg.has_marker && msg.marker == 1);
+
+      /* values: [7, 8] packed, values: 9 unpacked */
+      {
+        pb_byte_t mixed[] = {0x0a, 0x02, 0x07, 0x08, 0x08, 0x09};
+        Message8 msg2 = Message8_init_zero;
+        pb_init_decode_ctx_for_buffer(&stream, mixed, sizeof(mixed));
+        TEST(pb_decode(&stream, Message8_fields, &msg2));
+        TEST(msg2.values[0] == 7 && msg2.values[1] == 8 && msg2.values[2] == 9);
+      }
+    }
+
+    {
+      /* Two encoded Message2 messages, one after the other (protobuf merge) */
+      pb_byte_t input[] = {0x0a, 0x06, 0x08, 0x00, 0x08, 0x01, 0x08, 0x02,
+                           0x0a, 0x06, 0x08, 0x00, 0x08, 0x01, 0x08, 0x02,
+                           0x0a, 0x06, 0x08, 0x03, 0x08, 0x04, 0x08, 0x05,
+                           0x0a, 0x06, 0x08, 0x03, 0x08, 0x04, 0x08, 0x05};
+      pb_decode_ctx_t stream;
+      Message2 msg = Message2_init_zero;
+
+      COMMENT("Test fixarray in concatenated messages");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(!pb_decode(&stream, Message2_fields, &msg) && COMPARE_ERRMSG(&stream, "array overflow"));
+    }
+
+    {
       pb_byte_t buffer[Message2_size];
       Message2 msg_a = Message2_init_zero;
       Message2 msg_b = Message2_init_zero;

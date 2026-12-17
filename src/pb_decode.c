@@ -931,9 +931,12 @@ static bool expand_and_zero_repeated_field(pb_decode_ctx_t *ctx, pb_field_iter_t
                 // The fixed array has already been allocated, but it is getting repeated.
                 // To avoid losing track of existing pointers, error out the decoding.
                 // This is correct as per normal protobuf rules, where repeated arrays get
-                // combined and would thus overflow the fixed array count. However, non-pointer
-                // fixed count arrays instead get replaced in nanopb because it currently
-                // cannot detect if they occur multiple times.
+                // combined and would thus overflow the fixed array count. Non-pointer fixed
+                // count arrays get the same error only when pb_decode_walk_cb() sees the
+                // repetition: both occurrences in one instance of the message, in one
+                // pb_decode() call, and no other non-callback fixed count field between.
+                // Otherwise they get the new entries from index 0: scalar, string and bytes
+                // entries are replaced, and submessage entries are merged.
                 PB_RETURN_ERROR(ctx, "array overflow");
             }
             else if (*size == 0 && new_entries > 0)

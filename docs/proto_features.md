@@ -144,14 +144,30 @@ The nanopb-specific generator option `fixed_count` removes the separate `count` 
 The number of items in the array will always equal its maximum size.
 Encoded format of the array remains compatible with other protobuf implementations.
 
-During decoding, nanopb checks that the number of items matches the expected count. If not, `pb_decode()` returns with error `"fixed_count mismatch"`.
+In the rules below, a fixed count field is an `FT_STATIC` or `FT_POINTER` field with `fixed_count`.
+The decoder does not check the number of entries of an `FT_CALLBACK` field with `fixed_count`, and such a field has no effect on these rules.
+
+During decoding, nanopb checks the number of entries of each fixed count field that is in the input.
+If the input has too few entries, `pb_decode()` returns the error `"fixed_count mismatch"`.
+If it has too many entries, `pb_decode()` returns the error `"array overflow"`.
+The entries can be in several parts in the input (packed, unpacked or both), with other fields between the parts.
 
 Because of technical limitations, nanopb can not decode multiple intermingled fixed count fields.
 These do not occur in the normal protobuf encoding order, but are technically valid protobuf messages.
-If multiple fixed_count arrays are interlaced in the encoded data, nanopb will reject the message.
+If another fixed count field starts before all entries of a fixed count field are decoded, `pb_decode()` returns `"fixed_count mismatch"`.
 
-Protobuf message merge behavior of fixed count fields differs on whether they use static or dynamic allocation. For normal, non-fixed-count fields, the [merge operation](https://protobuf.dev/programming-guides/encoding/#last-one-wins) would concatenate the arrays. For fixed count fields, this should result in a decoding error. However, the error is only returned for `FT_POINTER` fields, while `FT_STATIC` fixed count arrays simply replace the prior value.
-For submessage entries, the decoded fields are merged into the prior entry at the same index.
+Protobuf message [merge](https://protobuf.dev/programming-guides/encoding/#last-one-wins) concatenates the entries of a repeated field.
+This gives a fixed count field too many entries.
+When a fixed count field occurs again after all its entries were decoded:
+
+* `FT_POINTER` field: `pb_decode()` returns `"array overflow"`.
+* `FT_STATIC` field: `pb_decode()` returns `"array overflow"` when the two occurrences are in the same message instance (the top-level input, or one occurrence of a submessage), with no other fixed count field between them.
+  In the other cases (another fixed count field between the two occurrences, a parent submessage that occurs again, or a second `pb_decode()` call with [`PB_DECODE_CTX_FLAG_NOINIT`](reference_pb_decode_h.md#control-flags-and-field-initialization)),
+  the field gets the new entries from index 0, over the prior entries.
+  If the new occurrence has fewer entries than the count, `pb_decode()` returns `"fixed_count mismatch"`.
+  Scalar, string and bytes entries are replaced.
+  Submessage entries are merged into the prior entries, as for a submessage that occurs two times in the input:
+  for example, a repeated field with a `count` field in the entry gets the new entries after its prior entries.
 
 ## Map fields
 
