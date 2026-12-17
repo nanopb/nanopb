@@ -819,6 +819,16 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_encode_walk_cb(pb_walk_state_t *state)
                 pb_byte_t tmpbuf[5];
                 uint_fast8_t prefixlen = pb_encode_buffer_varint32(tmpbuf, (uint32_t)submsgsize);
 
+                // One byte was reserved for the size and it is already counted
+                // in bytes_written. Count the other bytes of the size prefix.
+                pb_size_t extra = (pb_size_t)(prefixlen - 1);
+                if (extra > ctx->max_size - ctx->bytes_written)
+                {
+                    PB_SET_ERROR(ctx, "stream full");
+                    return PB_WALK_EXIT_ERR;
+                }
+                ctx->bytes_written = (pb_size_t)(ctx->bytes_written + extra);
+
                 ctx->buffer_count = 0;
 
                 if (!ctx->stream_callback(ctx, tmpbuf, (pb_size_t)prefixlen) ||

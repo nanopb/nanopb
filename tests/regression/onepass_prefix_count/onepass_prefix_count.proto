@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+message Sub {
+    string text = 1;
+}
+
+message Wrapper {
+    Sub sub = 1;
+}
+
+message Mid {
+    Sub sub = 1;
+    string pad = 2;
+}
+
+message Top {
+    Mid mid = 1;
+}

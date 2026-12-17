@@ -1,0 +1,11 @@
+# Regression test for one-pass sizing with a callback stream: when a
+# submessage of 128 bytes or more fit in the memory buffer, the bytes of
+# its length prefix after the first one were not counted in bytes_written.
+
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_STREAM_CALLBACK')
+
+env.NanopbProto(["onepass_prefix_count", "onepass_prefix_count.options"])
+p = env.Program(["onepass_prefix_count.c", "onepass_prefix_count.pb.c", env['NANOPB_ENCODER_OBJS']])
+env.RunTest(p)
