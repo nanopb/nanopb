@@ -44,9 +44,15 @@ jobs:
           cp -a src ../nanopb_abi/src
           cp -a include ../nanopb_abi/include_new
 
+          # Add a check to make sure the include paths are correct in all tests
+          echo '#ifndef NANOPB_ABI_TEST' >> ../nanopb_abi/include_new/nanopb/pb.h
+          echo '#define NANOPB_ABI_TEST' >> ../nanopb_abi/include_new/nanopb/pb.h
+          echo '#endif' >> ../nanopb_abi/include_new/nanopb/pb.h
+          echo '#ifndef NANOPB_ABI_TEST' >> ../nanopb_abi/src/pb_common.c
+          echo '#error ABI test is using wrong header' >> ../nanopb_abi/src/pb_common.c
+          echo '#endif' >> ../nanopb_abi/src/pb_common.c
+
       - name: Build old tests with new headers and core
         working-directory: nanopb_abi/tests
         run: |
-          # Keep the trailing space: SCons appends its strict core flags to
-          # CORECFLAGS as a string rather than as a list.
-          scons CORECFLAGS="-I${GITHUB_WORKSPACE}/nanopb_abi/include_new "
+          scons COREINCPATH="${GITHUB_WORKSPACE}/nanopb_abi/include_new"

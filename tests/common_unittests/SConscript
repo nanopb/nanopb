@@ -1,6 +1,6 @@
 # Test functions in pb_common.c
 
 Import('env')
-common_unittests = env.Object("common_unittests.c", CPPPATH = ['$NANOPB/src', env['CPPPATH']])
+common_unittests = env.Object("common_unittests.c", CPPPATH = ['$NANOPB/src', env['COREINCPATH'], env['CPPPATH']])
 p = env.Program([common_unittests, "$BUILD/alltypes/alltypes.pb.c"])
 env.RunTest(p)

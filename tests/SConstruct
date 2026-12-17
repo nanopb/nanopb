@@ -19,6 +19,7 @@ PLATFORM    Run using simulator
 NODEFARGS   Do not add the default CCFLAGS
 NOVALGRIND  Do not use valgrind for memory checks
 NOUNSAFE    Skip tests that intentionally break memory safety
+COREINCPATH Override include path in nanopb core build (for ABI compatibility testing)
 
 For example, for a clang build, use:
 scons CC=clang CXX=clang++
@@ -29,7 +30,7 @@ import platform
 env = Environment(ENV = os.environ)
 
 # Allow giving environment flags on command line.
-list_vars = ['CCFLAGS', 'CXXFLAGS', 'PBFLAGS', 'LINKFLAGS', 'LINKLIBS', 'PROTOCFLAGS']
+list_vars = ['CCFLAGS', 'CXXFLAGS', 'PBFLAGS', 'LINKFLAGS', 'LINKLIBS', 'PROTOCFLAGS', 'COREINCPATH']
 for var,val in ARGUMENTS.items():
     if var in list_vars:
         env.Append(**{var: val})
@@ -235,6 +236,11 @@ if not env.get('NODEFARGS'):
         env.Append(CXXFLAGS = '/Zi /W2 /WX /wd4116 /wd4127')
 
 env.SetDefault(CORECFLAGS = '')
+
+if 'COREINCPATH' in env:
+    env.Prepend(CORECFLAGS = '-I"' + env['COREINCPATH'] + '" ')
+else:
+    env['COREINCPATH'] = env['NANOPB_INCLUDE']
 
 if not env.get("EMBEDDED") and not env.get("NOVALGRIND"):
     valgrind = env.WhereIs('valgrind')
