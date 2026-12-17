@@ -1958,7 +1958,9 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
         }
 
         if (wire_type != pb_ltype_to_wire_type(iter->type) &&
-            (wire_type != PB_WT_STRING || PB_LTYPE(iter->type) > PB_LTYPE_LAST_PACKABLE))
+            (wire_type != PB_WT_STRING ||
+             PB_LTYPE(iter->type) > PB_LTYPE_LAST_PACKABLE ||
+             PB_HTYPE(iter->type) != PB_HTYPE_REPEATED))
         {
             PB_SET_ERROR(ctx, "wrong wire type");
             return PB_WALK_EXIT_ERR;

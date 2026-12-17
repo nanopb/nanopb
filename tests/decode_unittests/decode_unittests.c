@@ -417,6 +417,27 @@ int main()
 
     {
         pb_decode_ctx_t s;
+        VariousTypes dest;
+
+        COMMENT("Testing pb_decode with wrong wire types")
+        TEST((S(&s,"\x08\x55\x12\x01\x41\x1d\x11\x22\x33\x44"), pb_decode(&s, VariousTypes_fields, &dest)));
+        TEST(dest.intval == 85 && dest.strval[0] == 'A' && dest.f32val == 0x44332211);
+
+        TEST((S(&s,"\x09\x55\x12\x01\x41\x1d\x11\x22\x33\x44"), !pb_decode(&s, VariousTypes_fields, &dest)));
+        TEST(COMPARE_ERRMSG(&s, "wrong wire type"));
+
+        TEST((S(&s,"\x0A\x55\x12\x01\x41\x1d\x11\x22\x33\x44"), !pb_decode(&s, VariousTypes_fields, &dest)));
+        TEST(COMPARE_ERRMSG(&s, "wrong wire type"));
+
+        TEST((S(&s,"\x08\x55\x10\x00\x1d\x11\x22\x33\x44"), !pb_decode(&s, VariousTypes_fields, &dest)));
+        TEST(COMPARE_ERRMSG(&s, "wrong wire type"));
+
+        TEST((S(&s,"\x08\x55\x12\x00\x19\x11\x22\x33\x44"), !pb_decode(&s, VariousTypes_fields, &dest)));
+        TEST(COMPARE_ERRMSG(&s, "wrong wire type"));
+    }
+
+    {
+        pb_decode_ctx_t s;
         IntegerArray dest;
 
         COMMENT("Testing wrong message type detection")

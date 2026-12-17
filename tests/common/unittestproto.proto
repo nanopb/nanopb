@@ -41,3 +41,9 @@ message StringPointerContainer {
     repeated string rep_str = 1 [(nanopb).type = FT_POINTER];
 }
 
+message VariousTypes {
+    optional int32 intval = 1;
+    optional string strval = 2 [(nanopb).max_size = 8];
+    optional fixed32 f32val = 3;
+}
+
