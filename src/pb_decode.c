@@ -1686,13 +1686,15 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
 
         *(pb_size_t*)field->pSize += 1;
 
-        // With PB_DECODE_CTX_FLAG_NOINIT, an entry of a static fixed count
-        // array keeps its previous content, and the decoded fields are
-        // merged into it, as for a singular submessage.
-        bool noinit_fixarray = (ctx->flags & PB_DECODE_CTX_FLAG_NOINIT) != 0 &&
-                               (field->type & PB_TYPE_FLAG_FIXARRAY) != 0 &&
+        // An entry of a static fixed count array is not new storage: the
+        // message initialization gave it its default values (or, with
+        // PB_DECODE_CTX_FLAG_NOINIT, it keeps its previous content). The
+        // decoded fields are merged into it, as for a singular submessage.
+        // When the field occurs again in the input, the entry can hold
+        // pointers, and a new initialization would lose them.
+        bool static_fixarray = (field->type & PB_TYPE_FLAG_FIXARRAY) != 0 &&
                                PB_ATYPE(field->type) == PB_ATYPE_STATIC;
-        need_init = !noinit_fixarray;
+        need_init = !static_fixarray;
     }
     else if (!field->pData)
     {

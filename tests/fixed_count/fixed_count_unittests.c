@@ -315,12 +315,141 @@ int main()
       TEST(get_alloc_count() == 0);
     }
 
+    {
+      /* submsgs { str: "a" } submsgs { str: "b" } values: 1, 2
+       * submsgs { a: 1 } submsgs { a: 2 } */
+      pb_byte_t input[] = {0x0a, 0x03, 0x0a, 0x01, 'a', 0x0a, 0x03, 0x0a, 0x01, 'b',
+                           0x10, 0x01, 0x10, 0x02,
+                           0x0a, 0x02, 0x18, 0x01, 0x0a, 0x02, 0x18, 0x02};
+      pb_decode_ctx_t stream;
+      Message11 msg = Message11_init_default;
+      size_t allocs_before;
+      int noinit;
+
+      for (noinit = 0; noinit <= 1; noinit++)
+      {
+        allocs_before = get_alloc_count();
+        pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+        if (noinit)
+        {
+          COMMENT("Test NOINIT static fixarray entries with pointer fields, field occurs again");
+          stream.flags |= PB_DECODE_CTX_FLAG_NOINIT;
+        }
+        else
+        {
+          COMMENT("Test static fixarray entries with pointer fields, field occurs again");
+        }
+        TEST(pb_decode(&stream, Message11_fields, &msg));
+        TEST(msg.submsgs[0].str != NULL && strcmp(msg.submsgs[0].str, "a") == 0);
+        TEST(msg.submsgs[1].str != NULL && strcmp(msg.submsgs[1].str, "b") == 0);
+        TEST(msg.submsgs[0].a == 1 && msg.submsgs[1].a == 2);
+#if !PB_NO_DEFAULT_VALUES
+        TEST(msg.submsgs[0].c == 7 && msg.submsgs[1].c == 7);
+#endif
+        pb_release(&stream, Message11_fields, &msg);
+        TEST(get_alloc_count() == allocs_before);
+      }
+    }
+
+    {
+      /* Inner Message11: submsgs { str: "a" } submsgs { str: "b" }, then
+       * submsgs { a: 1 } submsgs { a: 2 }. Both parents occur two times. */
+      pb_byte_t input[] = {0x0a, 0x0a, 0x0a, 0x03, 0x0a, 0x01, 'a', 0x0a, 0x03, 0x0a, 0x01, 'b',
+                           0x0a, 0x08, 0x0a, 0x02, 0x18, 0x01, 0x0a, 0x02, 0x18, 0x02,
+                           0x12, 0x0a, 0x0a, 0x03, 0x0a, 0x01, 'a', 0x0a, 0x03, 0x0a, 0x01, 'b',
+                           0x12, 0x08, 0x0a, 0x02, 0x18, 0x01, 0x0a, 0x02, 0x18, 0x02};
+      pb_decode_ctx_t stream;
+      Message12 msg = Message12_init_default;
+      size_t allocs_before = get_alloc_count();
+
+      COMMENT("Test static fixarray entries with pointer fields in a parent that occurs again");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(pb_decode(&stream, Message12_fields, &msg));
+      TEST(msg.msg.submsgs[0].str != NULL && strcmp(msg.msg.submsgs[0].str, "a") == 0);
+      TEST(msg.msg.submsgs[1].str != NULL && strcmp(msg.msg.submsgs[1].str, "b") == 0);
+      TEST(msg.msg.submsgs[0].a == 1 && msg.msg.submsgs[1].a == 2);
+#if !PB_NO_DEFAULT_VALUES
+      TEST(msg.msg.submsgs[0].c == 7 && msg.msg.submsgs[1].c == 7);
+#endif
+      TEST(msg.pointer_msg != NULL);
+      if (msg.pointer_msg != NULL)
+      {
+        TEST(msg.pointer_msg->submsgs[0].str != NULL && strcmp(msg.pointer_msg->submsgs[0].str, "a") == 0);
+        TEST(msg.pointer_msg->submsgs[1].str != NULL && strcmp(msg.pointer_msg->submsgs[1].str, "b") == 0);
+        TEST(msg.pointer_msg->submsgs[0].a == 1 && msg.pointer_msg->submsgs[1].a == 2);
+      }
+      pb_release(&stream, Message12_fields, &msg);
+      TEST(get_alloc_count() == allocs_before);
+    }
+
+    {
+      /* submsgs { sub { str: "x" } } submsgs { sub { str: "y" } } values: 1, 2
+       * submsgs { i: 1 } submsgs { i: 2 } */
+      pb_byte_t input[] = {0x0a, 0x05, 0x32, 0x03, 0x0a, 0x01, 'x', 0x0a, 0x05, 0x32, 0x03, 0x0a, 0x01, 'y',
+                           0x10, 0x01, 0x10, 0x02,
+                           0x0a, 0x02, 0x38, 0x01, 0x0a, 0x02, 0x38, 0x02};
+      pb_decode_ctx_t stream;
+      Message11 msg = Message11_init_default;
+      size_t allocs_before = get_alloc_count();
+
+      COMMENT("Test static fixarray entries, oneof member with pointers replaced when the field occurs again");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(pb_decode(&stream, Message11_fields, &msg));
+      TEST(msg.submsgs[0].which_choice == PointerSubMessageWithDefault_i_tag && msg.submsgs[0].choice.i == 1);
+      TEST(msg.submsgs[1].which_choice == PointerSubMessageWithDefault_i_tag && msg.submsgs[1].choice.i == 2);
+      pb_release(&stream, Message11_fields, &msg);
+      TEST(get_alloc_count() == allocs_before);
+    }
+
+    {
+      /* submsgs { counted: 1, 2 } submsgs { counted: 1, 2 } values: 1, 2
+       * submsgs { counted: 3, 4 } submsgs { counted: 3, 4 } */
+      pb_byte_t input[] = {0x0a, 0x04, 0x20, 0x01, 0x20, 0x02, 0x0a, 0x04, 0x20, 0x01, 0x20, 0x02,
+                           0x10, 0x01, 0x10, 0x02,
+                           0x0a, 0x04, 0x20, 0x03, 0x20, 0x04, 0x0a, 0x04, 0x20, 0x03, 0x20, 0x04};
+      pb_decode_ctx_t stream;
+      Message11 msg = Message11_init_default;
+      size_t allocs_before = get_alloc_count();
+
+      COMMENT("Test static fixarray entries, counted array is appended when the field occurs again");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(!pb_decode(&stream, Message11_fields, &msg) && COMPARE_ERRMSG(&stream, "array overflow"));
+      TEST(get_alloc_count() == allocs_before);
+    }
+
+    {
+      /* submsgs { pointer_values: 1, 2 } submsgs { pointer_values: 3 } values: 1, 2
+       * submsgs { pointer_values: 5 } submsgs { pointer_values: 6 } */
+      pb_byte_t input[] = {0x0a, 0x04, 0x28, 0x01, 0x28, 0x02, 0x0a, 0x02, 0x28, 0x03,
+                           0x10, 0x01, 0x10, 0x02,
+                           0x0a, 0x02, 0x28, 0x05, 0x0a, 0x02, 0x28, 0x06};
+      pb_decode_ctx_t stream;
+      Message11 msg = Message11_init_default;
+      size_t allocs_before = get_alloc_count();
+
+      COMMENT("Test static fixarray entries, pointer array is appended when the field occurs again");
+
+      pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
+      TEST(pb_decode(&stream, Message11_fields, &msg));
+      TEST(msg.submsgs[0].pointer_values_count == 3 && msg.submsgs[0].pointer_values != NULL &&
+           msg.submsgs[0].pointer_values[0] == 1 && msg.submsgs[0].pointer_values[1] == 2 &&
+           msg.submsgs[0].pointer_values[2] == 5);
+      TEST(msg.submsgs[1].pointer_values_count == 2 && msg.submsgs[1].pointer_values != NULL &&
+           msg.submsgs[1].pointer_values[0] == 3 && msg.submsgs[1].pointer_values[1] == 6);
+      pb_release(&stream, Message11_fields, &msg);
+      TEST(get_alloc_count() == allocs_before);
+    }
+
 #if !PB_NO_DEFAULT_VALUES
     {
       /* entries { a: 1 } entries { a: 2 } */
       pb_byte_t input[] = {0x0a, 0x02, 0x08, 0x01, 0x0a, 0x02, 0x08, 0x02};
       pb_decode_ctx_t stream;
       Message10 msg = Message10_init_zero;
+      size_t allocs_before = get_alloc_count();
 
       COMMENT("Test NOINIT into a new pointer fixarray gives the default values");
 
@@ -331,7 +460,7 @@ int main()
       TEST((*msg.entries)[0].a == 1 && (*msg.entries)[0].c == 7);
       TEST((*msg.entries)[1].a == 2 && (*msg.entries)[1].c == 7);
       pb_release(&stream, Message10_fields, &msg);
-      TEST(get_alloc_count() == 0);
+      TEST(get_alloc_count() == allocs_before);
     }
 #endif
 #endif
@@ -425,12 +554,13 @@ int main()
       pb_decode_ctx_t stream;
       Message9 msg = Message9_init_zero;
 
-      COMMENT("Test without NOINIT a fixarray entry with default values is reset when the field occurs again");
+      COMMENT("Test without NOINIT a fixarray entry with default values is merged when the field occurs again");
 
       pb_init_decode_ctx_for_buffer(&stream, input, sizeof(input));
       TEST(pb_decode(&stream, Message9_fields, &msg));
-      TEST(!msg.entries_def[0].has_a && msg.entries_def[0].b == 5 && msg.entries_def[0].c == 7);
-      TEST(!msg.entries_def[1].has_a && msg.entries_def[1].b == 6 && msg.entries_def[1].c == 7);
+      TEST(msg.entries_def[0].a == 3 && msg.entries_def[0].b == 5 && msg.entries_def[0].c == 7);
+      TEST(msg.entries_def[1].a == 4 && msg.entries_def[1].b == 6 && msg.entries_def[1].c == 7);
+      TEST(!msg.entries_def[0].has_c && !msg.entries_def[1].has_c);
     }
 #endif
 

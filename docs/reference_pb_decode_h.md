@@ -53,11 +53,13 @@ With `PB_DECODE_CTX_FLAG_NOINIT`:
   repeated field with a `count` field, a new `FT_POINTER` submessage or array entry, and a new member of a oneof.
 * A repeated field with a `count` field gets the decoded entries after its existing entries.
 * A static [fixed count array](proto_features.md#fixed-count-arrays) gets the decoded entries by index,
-  from the first entry. The decoded fields of a submessage entry are merged into the existing entry.
+  from the first entry.
 * When the input has an `FT_POINTER` fixed count array that already has a value, decoding fails with
   `"array overflow"`.
 
-A decoded static string always sets the rest of its `char` array to zero.
+With and without `PB_DECODE_CTX_FLAG_NOINIT`, the decoded fields of a submessage entry of a static
+fixed count array are merged into the existing entry, and a decoded static string sets the rest of its
+`char` array to zero.
 
 #### Dynamic allocation
 If the [generator options](reference_generator.md) have been used to set fields to `FT_POINTER` type,
