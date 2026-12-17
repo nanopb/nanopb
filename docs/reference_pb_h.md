@@ -123,7 +123,7 @@ of other fields:
  |---------------------|-------|--------------------------------------------------------------------------------------------
  |`PB_HTYPE_REQUIRED`  |0x00   |Verify that field exists in decoded message.
  |`PB_HTYPE_OPTIONAL`  |0x10   |Use separate `has_<field>` boolean to specify whether the field is present.
- |`PB_HTYPE_SINGULAR`  |0x10   |Proto3 field, which is present when its value is non-zero.
+ |`PB_HTYPE_SINGULAR`  |0x10   |Proto3 field, which is present when its value is non-zero (always present with `PB_ENCODE_CTX_FLAG_IMPLICIT_PRESENT`).
  |`PB_HTYPE_REPEATED`  |0x20   |A repeated field with preallocated array. Separate `<field>_count` for number of items.
  |`PB_HTYPE_FIXARRAY`  |0x20   |A repeated field that has constant length.
  |`PB_HTYPE_ONEOF`     |0x30   |Oneof-field, only one of each group can be present.

@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+enum Mode {
+    MODE_ZERO = 0;
+    MODE_ONE = 1;
+}
+
+message SubMessage {
+    int32 value = 1;
+}
+
+message TestMessage {
+    // Fields with implicit presence
+    int32 int_value = 1;
+    float float_value = 2;
+    bool bool_value = 3;
+    Mode enum_value = 4;
+    string string_value = 5;
+    bytes bytes_value = 6;
+    SubMessage sub = 7;         // No has_ field, see .options
+
+    // Fields with other presence rules
+    repeated int32 array = 8;
+    SubMessage sub_has = 9;     // Has has_ field
+    oneof choice {
+        int32 choice_value = 10;
+    }
+}
+
+// Three levels: Outer, TestMessage, SubMessage
+message Outer {
+    TestMessage inner = 1;     // No has_ field, see .options
+}
+
+message OneField {
+    int32 value = 1;
+}

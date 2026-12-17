@@ -1,0 +1,35 @@
+# Test the PB_ENCODE_CTX_FLAG_IMPLICIT_PRESENT flag: fields with implicit
+# presence are encoded also when they have zero value.
+
+Import("env")
+
+env.NanopbProto(["implicit_present", "implicit_present.options"])
+p = env.Program(["implicit_present.c", "implicit_present.pb.c",
+                 env['NANOPB_OBJS']])
+env.RunTest(p)
+
+# Encode the alltypes_proto3 test case with the flag.
+# The normal decoder must read it, and protoc must decode it to the same
+# text as the normal encoding.
+c = Copy("$TARGET", "$SOURCE")
+env.Command("alltypes.pb.h", "$BUILD/alltypes_proto3/alltypes.pb.h", c)
+env.Command("alltypes.pb.c", "$BUILD/alltypes_proto3/alltypes.pb.c", c)
+env.Command("alltypes.proto", "$BUILD/alltypes_proto3/alltypes.proto", c)
+env.Command("encode_alltypes.c", "$BUILD/alltypes_proto3/encode_alltypes.c", c)
+
+opts = env.Clone()
+opts.Append(CPPDEFINES = {'ENCODE_CTX_FLAGS': 'PB_ENCODE_CTX_FLAG_IMPLICIT_PRESENT'})
+enc = opts.Program(["encode_alltypes.c", "alltypes.pb.c", env['NANOPB_ENCODER_OBJS']])
+dec = "$BUILD/alltypes_proto3/decode_alltypes$PROGSUFFIX"
+
+for mode, name in (('0', 'zeros'), ('1', 'optionals')):
+    env.RunTest(name + ".output", enc, ARGS = [mode])
+    env.RunTest(name + ".decout", [dec, name + ".output"], ARGS = [mode])
+    env.Decode(name + ".output.decoded",
+               [name + ".output", "alltypes.proto"],
+               MESSAGE = 'AllTypes')
+
+env.Compare(["zeros.output.decoded",
+             "$BUILD/alltypes_proto3/encode_alltypes.output.decoded"])
+env.Compare(["optionals.output.decoded",
+             "$BUILD/alltypes_proto3/optionals.output.decoded"])

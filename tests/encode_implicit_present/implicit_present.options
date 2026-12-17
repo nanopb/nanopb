@@ -1,0 +1,4 @@
+* max_size:16
+TestMessage.array max_count:4
+TestMessage.sub proto3_singular_msgs:true
+Outer.inner proto3_singular_msgs:true

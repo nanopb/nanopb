@@ -86,6 +86,14 @@ typedef uint16_t pb_encode_ctx_flags_t;
 // Can also be applied globally with PB_NO_VALIDATE_UTF8 define.
 #define PB_ENCODE_CTX_FLAG_NO_VALIDATE_UTF8  (pb_encode_ctx_flags_t)(1 << 4)
 
+// PB_ENCODE_CTX_FLAG_IMPLICIT_PRESENT: Encode the static fields with implicit
+// presence (proto3 singular fields without has_ field) also when they have
+// zero value, in the message and in all its submessages. Normally these
+// fields are encoded only when non-zero.
+// Use it when the decoder uses PB_DECODE_CTX_FLAG_NOINIT to keep application
+// defaults for the fields that older messages do not have.
+#define PB_ENCODE_CTX_FLAG_IMPLICIT_PRESENT  (pb_encode_ctx_flags_t)(1 << 5)
+
 /* pb_encode_ctx_t contains the state associated with message encoding.
  *
  * Structure should be initialized using one of the following:
