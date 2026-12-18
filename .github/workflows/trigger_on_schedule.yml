@@ -31,6 +31,9 @@ jobs:
 
   meson:
     uses: ./.github/workflows/meson.yml
+
+  api_updater:
+    uses: ./.github/workflows/api_updater.yml
   
   fil-c:
     uses: ./.github/workflows/fil-c.yml
