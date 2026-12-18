@@ -38,7 +38,7 @@
 #   NANOPB_INCLUDE_DIRS - Include directories for Google Protocol Buffers (-Iinclude)
 #
 # The following cache variables are also available to set or use:
-#   NANOPB_GENERATOR_SOURCE_DIR - The nanopb generator source
+#   NANOPB_GENERATOR_COMMAND - Command used to invoke nanopb_generator.py
 #
 #  ====================================================================
 #
@@ -308,11 +308,11 @@ function(NANOPB_GENERATE_CPP)
     add_custom_command(
       OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/${FIL_PATH_REL}/${FIL_WE}${GEN_EXTENSION}${GEN_SRC_EXTENSION}"
              "${CMAKE_CURRENT_BINARY_DIR}/${FIL_PATH_REL}/${FIL_WE}${GEN_EXTENSION}${GEN_HDR_EXTENSION}"
-      COMMAND Python3::Interpreter ${NANOPB_GENERATOR_EXECUTABLE}
+      COMMAND ${NANOPB_GENERATOR_COMMAND}
            ${_nanopb_include_path} -I${CMAKE_CURRENT_BINARY_DIR}
            ${_nanopb_options} ${ABS_FIL}
       DEPENDS ${ABS_FIL} ${ABS_OPT_FIL} ${_nanopb_custom_options_files} ${NANOPB_DEPENDS}
-      COMMENT "Running nanopb_generator.py on ${FIL}"
+      COMMENT "Running nanopb_generator on ${FIL}"
       VERBATIM )
 
   endforeach()
@@ -346,7 +346,7 @@ if(NOT DEFINED NANOPB_GENERATE_CPP_APPEND_PATH)
   set(NANOPB_GENERATE_CPP_APPEND_PATH TRUE)
 endif()
 
-# Make a guess regarding location of NANOPB_SRC_ROOT_FOLDER
+# Make a guess regarding location of NANOPB_SRC_ROOT_FOLDER based on location of FindNanopb.cmake
 if(NOT DEFINED NANOPB_SRC_ROOT_FOLDER)
   get_filename_component(NANOPB_SRC_ROOT_FOLDER
                          ${CMAKE_CURRENT_LIST_DIR}/.. ABSOLUTE)
@@ -356,11 +356,6 @@ endif()
 foreach(component ${Nanopb_FIND_COMPONENTS})
   list(APPEND NANOPB_OPTIONS "--${component}")
 endforeach()
-
-# Locate Python3 to execute the script
-set(Python3_FIND_STRATEGY LOCATION)
-set(Python3_FIND_VIRTUALENV FIRST)
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
 
 # Find the include directory (points to 'include' which contains 'nanopb/pb.h')
 find_path(NANOPB_INCLUDE_DIRS
@@ -395,22 +390,48 @@ add_library(nanopb STATIC EXCLUDE_FROM_ALL ${NANOPB_SRCS})
 target_compile_features(nanopb PUBLIC c_std_11)
 target_include_directories(nanopb PUBLIC ${NANOPB_INCLUDE_DIRS})
 
-# Find nanopb generator source dir
-find_path(NANOPB_GENERATOR_SOURCE_DIR
-    NAMES nanopb_generator.py
-    DOC "nanopb generator source"
-    PATHS
-    ${NANOPB_SRC_ROOT_FOLDER}/generator
-    NO_DEFAULT_PATH
-    NO_CMAKE_FIND_ROOT_PATH
-)
-mark_as_advanced(NANOPB_GENERATOR_SOURCE_DIR)
+# Figure out how to invoke the generator, unless user CMakeLists
+# specifies the full command
+if(NOT NANOPB_GENERATOR_COMMAND)
+  # Check if we have a binary build of the generator
+  if(NOT DEFINED NANOPB_GENERATOR_EXECUTABLE)
+    find_program(NANOPB_GENERATOR_EXECUTABLE
+      NAMES nanopb_generator nanopb_generator.exe
+      PATHS "${NANOPB_SRC_ROOT_FOLDER}/generator-bin"
+      NO_DEFAULT_PATH
+      NO_CMAKE_FIND_ROOT_PATH
+    )
+  endif()
+
+  if(NANOPB_GENERATOR_EXECUTABLE)
+    set(NANOPB_GENERATOR_COMMAND "${NANOPB_GENERATOR_EXECUTABLE}")
+  else()
+    # Otherwise find Python3 so that we can run the script from source folder
+    if(NOT DEFINED Python3_EXECUTABLE)
+      set(Python3_FIND_STRATEGY LOCATION)
+      set(Python3_FIND_VIRTUALENV FIRST)
+      find_package(Python3 COMPONENTS Interpreter REQUIRED)
+    endif()
+
+    if(NOT DEFINED NANOPB_GENERATOR_SCRIPT)
+      find_file(NANOPB_GENERATOR_SCRIPT
+        NAMES nanopb_generator.py
+        PATHS "${NANOPB_SRC_ROOT_FOLDER}/generator"
+        NO_DEFAULT_PATH
+        NO_CMAKE_FIND_ROOT_PATH
+      )
+    endif()
+
+    if(Python3_EXECUTABLE AND NANOPB_GENERATOR_SCRIPT)
+      set(NANOPB_GENERATOR_COMMAND "${Python3_EXECUTABLE}" "${NANOPB_GENERATOR_SCRIPT}")
+    endif()
+  endif()
+endif()
 
 include(FindPackageHandleStandardArgs)
 
 find_package_handle_standard_args(Nanopb DEFAULT_MSG
   NANOPB_INCLUDE_DIRS
   NANOPB_SRCS NANOPB_HDRS
-  NANOPB_GENERATOR_SOURCE_DIR
-  Python3_EXECUTABLE
+  NANOPB_GENERATOR_COMMAND
 )
