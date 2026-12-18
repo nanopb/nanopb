@@ -1,0 +1,29 @@
+name: Test nanopb_api_updater.py
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  push:
+    paths:
+      - '**api_updater**'
+  pull_request:
+    paths:
+      - '**api_updater**'
+
+jobs:
+  api_updater:
+    name: Convert and build nanopb 0.4 example
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code from GitHub
+        uses: actions/checkout@v7
+
+      - name: Install dependencies
+        run: |
+          python3 -m venv venv
+          venv/bin/python3 -m pip install protobuf grpcio-tools tree-sitter tree-sitter-c
+
+      - name: Convert, build and run
+        run: |
+          source venv/bin/activate
+          make -C build-tests/api_updater
