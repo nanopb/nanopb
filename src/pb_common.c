@@ -558,6 +558,7 @@ static pb_walk_retval_t pb_walk_do_callback(pb_walk_state_t *state)
 bool pb_walk(pb_walk_state_t *state)
 {
     pb_walk_stacksize_t stack_remain_initial = state->stack_remain;
+    pb_fieldidx_t depth_initial = state->depth;
 
     // Check whether pb_walk() was called recursively by itself or
     // if we are the first level.
@@ -576,7 +577,8 @@ bool pb_walk(pb_walk_state_t *state)
         state->retval = pb_walk_do_callback(state);
     }
 
-    while (state->retval > 0)
+    // On error, unwind only the submessages entered by this call.
+    while (state->retval > 0 || (state->retval < 0 && state->depth > depth_initial))
     {
         pb_field_iter_t *iter = &state->iter;
 
@@ -588,6 +590,13 @@ bool pb_walk(pb_walk_state_t *state)
             pb_walk_stacksize_t our_stacksize = PB_WALK_ALIGN(sizeof(pb_walk_stackframe_t));
             pb_walk_stacksize_t prev_stacksize = state->stacksize;
 
+            if (state->depth >= state->max_depth)
+            {
+                PB_SET_ERROR(state, "max_depth exceeded");
+                state->retval = PB_WALK_EXIT_ERR;
+                continue;
+            }
+
             if (!alloc_stackframe(state, cb_stacksize + our_stacksize))
             {
                 /* Not enough space for new stackframe.
@@ -595,7 +604,8 @@ bool pb_walk(pb_walk_state_t *state)
                  */
                 if (!pb_walk_recurse(state))
                 {
-                    return false;
+                    state->retval = PB_WALK_EXIT_ERR;
+                    continue;
                 }
 
                 if (state->retval <= 0)
@@ -612,10 +622,6 @@ bool pb_walk(pb_walk_state_t *state)
             }
             else
             {
-                if (state->depth >= state->max_depth)
-                {
-                    PB_RETURN_ERROR(state, "max_depth exceeded");
-                }
                 state->depth++;
 
                 // Store iterator state in area above the callback stack reservation.
@@ -631,14 +637,16 @@ bool pb_walk(pb_walk_state_t *state)
 
                 if (!iter->submsg_desc)
                 {
-                    PB_RETURN_ERROR(state, "null descriptor");
+                    PB_SET_ERROR(state, "null descriptor");
+                    state->retval = PB_WALK_EXIT_ERR;
+                    continue;
                 }
 
                 // Reset iterator to submessage
                 (void)pb_field_iter_begin(&state->iter, iter->submsg_desc, iter->pData);
             }
         }
-        else if (state->retval == PB_WALK_OUT)
+        else if (state->retval == PB_WALK_OUT || state->retval < 0)
         {
             /* Return from submessage */
 
@@ -712,6 +720,10 @@ bool pb_walk(pb_walk_state_t *state)
             }
 #endif
 
+            // Do not invoke callbacks while propagating an error.
+            if (state->retval < 0)
+                continue;
+
             if (state->stack_remain >= stack_remain_initial && state->depth > 0)
             {
                 // Exit to caller from the level we started at.
@@ -732,7 +744,9 @@ bool pb_walk(pb_walk_state_t *state)
                     pb_size_t count = *(pb_size_t*)iter->pSize;
                     if (count > iter->array_size && PB_ATYPE(iter->type) != PB_ATYPE_POINTER)
                     {
-                        PB_RETURN_ERROR(state, "array overflow");
+                        PB_SET_ERROR(state, "array overflow");
+                        state->retval = PB_WALK_EXIT_ERR;
+                        continue;
                     }
 
                     char *newptr = (char*)iter->pData + iter->data_size;
@@ -747,7 +761,9 @@ bool pb_walk(pb_walk_state_t *state)
                 {
                     if (iter->data_size != sizeof(pb_extension_t*))
                     {
-                        PB_RETURN_ERROR(state, "invalid extension");
+                        PB_SET_ERROR(state, "invalid extension");
+                        state->retval = PB_WALK_EXIT_ERR;
+                        continue;
                     }
 
                     // Go to next linked list node

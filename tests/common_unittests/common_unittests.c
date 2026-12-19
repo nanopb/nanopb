@@ -6,9 +6,63 @@
 #include "unittests.h"
 #include "../alltypes/alltypes.pb.h"
 
+#if !PB_NO_FUNCTION_POINTERS
+static pb_walk_retval_t walk_callback(pb_walk_state_t *state)
+{
+    if (state->iter.descriptor == SubMessage_fields)
+        return state->flags ? PB_WALK_OUT : PB_WALK_EXIT_ERR;
+    if (state->retval == PB_WALK_OUT)
+        return PB_WALK_OUT;
+    if (!pb_field_iter_find(&state->iter, AllTypes_req_submsg_tag, NULL))
+        return PB_WALK_EXIT_ERR;
+    return PB_WALK_IN;
+}
+#endif
+
 int main()
 {
     int status = 0;
+
+#if !PB_NO_FUNCTION_POINTERS
+    {
+        AllTypes msg = AllTypes_init_zero;
+        pb_walk_state_t state;
+        PB_WALK_DECLARE_STACKBUF(2 * PB_WALK_STACKFRAME_SIZE + 4 * PB_WALK_ALIGNSIZE) buf;
+
+        COMMENT("A failed nested pb_walk() restores the caller's frame and iterator");
+
+        TEST(pb_walk_init(&state, AllTypes_fields, &msg, &walk_callback))
+        PB_WALK_SET_STACKBUF(&state, buf);
+        TEST(alloc_stackframe(&state, 2 * PB_WALK_ALIGNSIZE))
+        void *parent = state.stack;
+        state.depth = 1;
+        state.next_stacksize = 1;
+        state.retval = pb_walk_into(&state, AllTypes_fields, &msg);
+        TEST(!pb_walk(&state))
+        TEST(state.depth == 1)
+        TEST(state.stack == parent)
+        TEST(state.stack_remain == sizeof(buf) - 2 * PB_WALK_ALIGNSIZE)
+        TEST(state.stacksize == 2 * PB_WALK_ALIGNSIZE)
+        TEST(state.iter.descriptor == AllTypes_fields)
+        TEST(state.iter.pData == &msg.req_int32)
+
+        /* Reject the second level before reserving its stack frame. */
+        state.flags = 1;
+        state.max_depth = 2;
+        state.retval = pb_walk_into(&state, AllTypes_fields, &msg);
+        TEST(!pb_walk(&state))
+        TEST(state.depth == 1)
+        TEST(state.stack == parent)
+        TEST(state.iter.pData == &msg.req_int32)
+
+        /* Retry with the same state and let the submessage succeed. */
+        state.max_depth = 3;
+        state.retval = pb_walk_into(&state, AllTypes_fields, &msg);
+        TEST(pb_walk(&state))
+        TEST(state.depth == 1)
+        TEST(state.stack == parent)
+    }
+#endif
 
     {
         AllTypes msg;
