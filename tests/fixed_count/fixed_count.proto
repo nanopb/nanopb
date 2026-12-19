@@ -53,3 +53,52 @@ message Message8 {
   repeated string names = 3 [(nanopb).max_size = 8, (nanopb).max_count = 2, (nanopb).fixed_count = true];
   optional uint32 marker = 4;
 }
+
+message Entry {
+  optional int32 a = 1;
+  optional int32 b = 2;
+}
+
+message EntryWithDefault {
+  optional int32 a = 1;
+  optional int32 b = 2;
+  optional int32 c = 3 [default = 7];
+}
+
+message Message9 {
+  repeated Entry entries = 1 [(nanopb).max_count = 2, (nanopb).fixed_count = true];
+  repeated EntryWithDefault entries_def = 2 [(nanopb).max_count = 2, (nanopb).fixed_count = true];
+  optional int32 level = 3 [default = 5];
+  optional string name = 4 [(nanopb).max_size = 16];
+}
+
+message Message10 {
+  repeated EntryWithDefault entries = 1 [(nanopb).type = FT_POINTER, (nanopb).max_count = 2, (nanopb).fixed_count = true];
+}
+
+message PointerSubMessageWithDefault {
+  optional string str = 1 [(nanopb).type = FT_POINTER];
+  optional int32 c = 2 [default = 7];
+  optional int32 a = 3;
+  repeated int32 counted = 4 [(nanopb).max_count = 2];
+  repeated int32 pointer_values = 5 [(nanopb).type = FT_POINTER];
+  oneof choice {
+    PointerSubMessage sub = 6;
+    int32 i = 7;
+  }
+}
+
+message Message11 {
+  repeated PointerSubMessageWithDefault submsgs = 1 [(nanopb).max_count = 2, (nanopb).fixed_count = true];
+  repeated int32 values = 2 [(nanopb).max_count = 2, (nanopb).fixed_count = true];
+}
+
+message Message12 {
+  optional Message11 msg = 1;
+  optional Message11 pointer_msg = 2 [(nanopb).type = FT_POINTER];
+}
+
+message Message13 {
+  repeated uint32 values = 1 [(nanopb).max_count = 3, (nanopb).fixed_count = true];
+  repeated uint32 callback_values = 2 [(nanopb).type = FT_CALLBACK, (nanopb).max_count = 2, (nanopb).fixed_count = true];
+}

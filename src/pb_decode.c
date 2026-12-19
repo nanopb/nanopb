@@ -931,9 +931,12 @@ static bool expand_and_zero_repeated_field(pb_decode_ctx_t *ctx, pb_field_iter_t
                 // The fixed array has already been allocated, but it is getting repeated.
                 // To avoid losing track of existing pointers, error out the decoding.
                 // This is correct as per normal protobuf rules, where repeated arrays get
-                // combined and would thus overflow the fixed array count. However, non-pointer
-                // fixed count arrays instead get replaced in nanopb because it currently
-                // cannot detect if they occur multiple times.
+                // combined and would thus overflow the fixed array count. Non-pointer fixed
+                // count arrays get the same error only when pb_decode_walk_cb() sees the
+                // repetition: both occurrences in one instance of the message, in one
+                // pb_decode() call, and no other non-callback fixed count field between.
+                // Otherwise they get the new entries from index 0: scalar, string and bytes
+                // entries are replaced, and submessage entries are merged.
                 PB_RETURN_ERROR(ctx, "array overflow");
             }
             else if (*size == 0 && new_entries > 0)
@@ -1685,7 +1688,16 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
             return PB_WALK_EXIT_ERR;
 
         *(pb_size_t*)field->pSize += 1;
-        need_init = true;
+
+        // An entry of a static fixed count array is not new storage: the
+        // message initialization gave it its default values (or, with
+        // PB_DECODE_CTX_FLAG_NOINIT, it keeps its previous content). The
+        // decoded fields are merged into it, as for a singular submessage.
+        // When the field occurs again in the input, the entry can hold
+        // pointers, and a new initialization would lose them.
+        bool static_fixarray = (field->type & PB_TYPE_FLAG_FIXARRAY) != 0 &&
+                               PB_ATYPE(field->type) == PB_ATYPE_STATIC;
+        need_init = !static_fixarray;
     }
     else if (!field->pData)
     {
@@ -2696,6 +2708,11 @@ static bool checkreturn pb_dec_string(pb_decode_ctx_t *ctx, const pb_field_iter_
     {
         if (alloc_size > field->data_size)
             PB_RETURN_ERROR(ctx, "string overflow");
+
+        // Clear the bytes after the terminator. The field can hold an older
+        // value (PB_DECODE_CTX_FLAG_NOINIT, or the same field earlier in the
+        // input), and a shorter string would leave the end of it there.
+        memset(dest + alloc_size, 0, (size_t)(field->data_size - alloc_size));
     }
     
     dest[size] = 0;
