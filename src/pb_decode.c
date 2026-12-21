@@ -218,7 +218,13 @@ static bool checkreturn pb_fill_stream_buffer(pb_decode_ctx_t *ctx, pb_size_t co
             ctx->rdpos = newpos;
         }
 
-        if (available) *available = bytes_in_buf + was_read;
+        if (available)
+        {
+            if (was_read < to_read)
+                *available = bytes_in_buf; /* bytes_in_buf was already updated above */
+            else
+                *available = bytes_in_buf + was_read;
+        }
     }
 #else
     PB_UNUSED(count);

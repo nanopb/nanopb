@@ -123,7 +123,7 @@ static bool do_decode(const uint8_t *buffer, size_t msglen, size_t structsize,
 }
 
 static bool do_stream_decode(const uint8_t *buffer, size_t msglen, size_t fail_after, size_t structsize,
-    const pb_msgdesc_t *msgtype, pb_decode_ctx_flags_t flags, bool assert_success)
+    const pb_msgdesc_t *msgtype, pb_decode_ctx_flags_t flags, bool assert_success, bool partial_read)
 {
 #if PB_NO_STREAM_CALLBACK
     return true;
@@ -137,7 +137,7 @@ static bool do_stream_decode(const uint8_t *buffer, size_t msglen, size_t fail_a
     memset(msg, 0, structsize);
 
     uint8_t tmpbuf[27];
-    flakystream_init(&stream, buffer, msglen, fail_after, tmpbuf, sizeof(tmpbuf));
+    flakystream_init(&stream, buffer, msglen, fail_after, partial_read, tmpbuf, sizeof(tmpbuf));
     stream.stream.flags |= flags;
     status = pb_decode_s(&stream.stream, msgtype, msg, structsize);
 
@@ -346,7 +346,7 @@ void do_roundtrips(const uint8_t *data, size_t size, bool expect_valid)
     if (do_decode(data, size, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, dec_flags, expect_valid))
     {
         do_roundtrip(data, size, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, dec_flags, enc_flags);
-        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, dec_flags, true);
+        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, dec_flags, true, false);
         do_callback_decode(data, size, dec_flags, true);
     }
 #endif
@@ -355,7 +355,7 @@ void do_roundtrips(const uint8_t *data, size_t size, bool expect_valid)
     if (do_decode(data, size, sizeof(alltypes_proto3_static_AllTypes), alltypes_proto3_static_AllTypes_fields, dec_flags, expect_valid))
     {
         do_roundtrip(data, size, sizeof(alltypes_proto3_static_AllTypes), alltypes_proto3_static_AllTypes_fields, dec_flags, enc_flags);
-        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_proto3_static_AllTypes), alltypes_proto3_static_AllTypes_fields, dec_flags, true);
+        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_proto3_static_AllTypes), alltypes_proto3_static_AllTypes_fields, dec_flags, true, false);
     }
 #endif
 
@@ -363,7 +363,7 @@ void do_roundtrips(const uint8_t *data, size_t size, bool expect_valid)
     if (do_decode(data, size, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, dec_flags, expect_valid))
     {
         do_roundtrip(data, size, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, dec_flags, enc_flags);
-        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, dec_flags, true);
+        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, dec_flags, true, false);
     }
 #endif
 
@@ -371,7 +371,7 @@ void do_roundtrips(const uint8_t *data, size_t size, bool expect_valid)
     if (do_decode(data, size, sizeof(alltypes_proto3_pointer_AllTypes), alltypes_proto3_pointer_AllTypes_fields, dec_flags, expect_valid))
     {
         do_roundtrip(data, size, sizeof(alltypes_proto3_pointer_AllTypes), alltypes_proto3_pointer_AllTypes_fields, dec_flags, enc_flags);
-        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_proto3_pointer_AllTypes), alltypes_proto3_pointer_AllTypes_fields, dec_flags, true);
+        do_stream_decode(data, size, SIZE_MAX, sizeof(alltypes_proto3_pointer_AllTypes), alltypes_proto3_pointer_AllTypes_fields, dec_flags, true, false);
     }
 #endif
 
@@ -383,9 +383,9 @@ void do_roundtrips(const uint8_t *data, size_t size, bool expect_valid)
          * Testing proto2 is enough for good coverage here, as it has a superset of the field types of proto3.
          */
         set_max_alloc_bytes(get_alloc_bytes() + 4096);
-        do_stream_decode(data, size, size - 16, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, dec_flags, false);
-        do_stream_decode(data, size, size - 16, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, dec_flags, false);
-        do_stream_decode(data, size, size - 16, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, PB_DECODE_CTX_FLAG_DELIMITED, false);
+        do_stream_decode(data, size, size - 16, sizeof(alltypes_static_AllTypes), alltypes_static_AllTypes_fields, dec_flags, false, false);
+        do_stream_decode(data, size, size - 16, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, dec_flags, false, true);
+        do_stream_decode(data, size, size - 16, sizeof(alltypes_pointer_AllTypes), alltypes_pointer_AllTypes_fields, PB_DECODE_CTX_FLAG_DELIMITED, false, false);
         set_max_alloc_bytes(orig_max_alloc_bytes);
     }
 
