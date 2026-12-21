@@ -23,6 +23,28 @@ pb_size_t stream_callback(pb_decode_ctx_t *stream, uint8_t *buf, pb_size_t count
 
     return count;
 }
+
+typedef struct
+{
+    const pb_byte_t *data;
+    pb_size_t len;
+    pb_size_t pos;
+} short_read_stream_t;
+
+static pb_size_t short_read_callback(pb_decode_ctx_t *stream, pb_byte_t *buf, pb_size_t count)
+{
+    short_read_stream_t *state = (short_read_stream_t*)stream->stream_callback_state;
+    pb_size_t remaining = state->len - state->pos;
+    pb_size_t to_read = (remaining < count) ? remaining : count;
+
+    if (to_read > 0)
+    {
+        memcpy(buf, state->data + state->pos, to_read);
+        state->pos += to_read;
+    }
+
+    return to_read;
+}
 #endif
 
 /* Verifies that the stream passed to callback matches the byte array pointed to by arg. */
@@ -98,6 +120,30 @@ int main()
         TEST(!pb_read(&stream, buffer, 5))
         stream.stream_callback_state = NULL;
         TEST(pb_read(&stream, buffer, 15))
+
+        COMMENT("Test short read at EOF from stream callback");
+        {
+            pb_byte_t data[] = {0x80};
+            pb_byte_t stream_buf[10];
+            short_read_stream_t state = {data, sizeof(data), 0};
+            pb_size_t available = 0;
+
+            pb_init_decode_ctx_for_callback(&stream, &short_read_callback, &state, 10, stream_buf, sizeof(stream_buf));
+            TEST(pb_fill_stream_buffer(&stream, PB_VARINT_MAX_LENGTH, &available))
+            TEST(available == sizeof(data));
+            TEST(stream.bytes_left == sizeof(data));
+        }
+
+        {
+            pb_byte_t data[] = {0x80};
+            pb_byte_t stream_buf[10];
+            short_read_stream_t state = {data, sizeof(data), 0};
+            uint64_t value = 0;
+
+            pb_init_decode_ctx_for_callback(&stream, &short_read_callback, &state, 10, stream_buf, sizeof(stream_buf));
+            TEST(!pb_decode_varint(&stream, &value))
+            TEST(COMPARE_ERRMSG(&stream, "end-of-stream"));
+        }
     }
 #endif
 
