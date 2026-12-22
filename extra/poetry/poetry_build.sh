@@ -16,5 +16,5 @@ mv generator nanopb/
 touch nanopb/__init__.py nanopb/generator/__init__.py
 make -C nanopb/generator/proto
 cp ../pyproject.toml .
-sed -i -e 's/\(version =.*\)-dev.*/\1-dev'$(git rev-list HEAD --count)'"/' pyproject.toml
+sed -i -e 's/\(version =.*\)\.dev.*/\1.dev'$(git rev-list HEAD --count)'"/' pyproject.toml
 poetry build
