@@ -1,0 +1,9 @@
+# Regression test for issue 1261: a failed pb_decode() inside a field callback
+# must not break decoding of the rest of the outer message.
+
+Import("env")
+
+if not env.HasFlag('PB_NO_STRUCT_FIELD_CALLBACK'):
+    env.NanopbProto("issue_1261.proto")
+    p = env.Program(["issue_1261.c", "issue_1261.pb.c", env['NANOPB_DECODER_OBJS']])
+    env.RunTest(p)
