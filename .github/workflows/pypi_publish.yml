@@ -75,4 +75,4 @@ jobs:
         run: |
           cd nanopb/tests/alltypes/
           nanopb_generator alltypes.proto
-          gcc -Wall -I ../../ -c alltypes.pb.c
+          gcc -Wall -I ../../include -c alltypes.pb.c
