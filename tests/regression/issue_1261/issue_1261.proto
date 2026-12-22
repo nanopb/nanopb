@@ -1,0 +1,21 @@
+syntax = "proto2";
+
+import "nanopb.proto";
+
+message Inner {
+    required uint32 value = 1;
+}
+
+message Payload {
+    required Inner inner = 1;
+}
+
+message Container {
+    required bytes payload = 1 [(nanopb).type = FT_CALLBACK];
+    required uint32 after = 2;
+}
+
+message Outer {
+    required Container container = 1;
+    required uint32 trailer = 2;
+}
