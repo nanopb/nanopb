@@ -23,6 +23,27 @@ pb_size_t stream_callback(pb_decode_ctx_t *stream, uint8_t *buf, pb_size_t count
 
     return count;
 }
+
+#if !PB_NO_MALLOC
+typedef struct {
+    const uint8_t *data;
+    pb_size_t len;
+    pb_size_t pos;
+} test_buf_stream_t;
+
+static pb_size_t test_buf_read_cb(pb_decode_ctx_t *ctx, uint8_t *buf, pb_size_t count)
+{
+    test_buf_stream_t *state = (test_buf_stream_t*)ctx->stream_callback_state;
+    pb_size_t avail = state->len - state->pos;
+    if (count > avail) count = avail;
+    if (count > 0)
+    {
+        memcpy(buf, state->data + state->pos, count);
+        state->pos += count;
+    }
+    return count;
+}
+#endif
 #endif
 
 /* Verifies that the stream passed to callback matches the byte array pointed to by arg. */
@@ -451,6 +472,28 @@ int main()
         S(&s,"\x09\x0A\x07\x0A\x05\x01\x02\x03\x04\x05");
         s.flags |= PB_DECODE_CTX_FLAG_DELIMITED;
         TEST(pb_decode(&s, IntegerContainer_fields, &dest) && dest.submsg.data_count == 5)
+
+#if !PB_NO_STREAM_CALLBACK && !PB_NO_MALLOC
+        {
+            const uint8_t truncated[] = "\x20\x0A\x0F" "aaaaaaaaaaaaaaa";
+            test_buf_stream_t state = { truncated, (pb_size_t)(sizeof(truncated) - 1), 0 };
+            pb_byte_t stream_buf[16];
+            StringPointerContainer ptr_dest = StringPointerContainer_init_zero;
+            size_t alloc_before = get_alloc_count();
+
+            pb_init_decode_ctx_for_callback(&s, &test_buf_read_cb, &state, PB_SIZE_MAX,
+                                            stream_buf, sizeof(stream_buf));
+#if PB_NO_DEFAULT_ALLOCATOR
+            s.allocator = malloc_wrappers_allocator;
+#endif
+            s.flags |= PB_DECODE_CTX_FLAG_DELIMITED;
+
+            TEST(!pb_decode(&s, StringPointerContainer_fields, &ptr_dest));
+            TEST(COMPARE_ERRMSG(&s, "end-of-stream"));
+            TEST(ptr_dest.rep_str == NULL && ptr_dest.rep_str_count == 0);
+            TEST(get_alloc_count() == alloc_before);
+        }
+#endif
     }
 
 #if !PB_NO_MALLOC
