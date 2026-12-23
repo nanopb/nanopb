@@ -2250,7 +2250,15 @@ bool checkreturn pb_decode_s(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
     {
         ctx->flags |= PB_DECODE_CTX_FLAG_DELIMITED;
         if (!pb_decode_close_substream(ctx, old_length))
+        {
+#if !PB_NO_MALLOC
+            if (status)
+            {
+                (void)pb_release_s(ctx, msgdesc, dest_struct, struct_size);
+            }
+#endif
             status = false;
+        }
     }
     
     return status;
