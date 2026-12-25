@@ -1,0 +1,22 @@
+syntax = "proto2";
+
+import "nanopb.proto";
+
+message SubMsg {
+    optional int32 value = 1 [default = 7];
+}
+
+message Middle {
+    option (nanopb_msgopt).submsg_callback = true;
+
+    oneof values {
+        SubMsg submsg = 1;
+    }
+    optional int32 suffix = 2;
+}
+
+message Outer {
+    optional Middle middle = 1;
+    optional int32 first = 2 [default = 9];
+    required int32 second = 3;
+}

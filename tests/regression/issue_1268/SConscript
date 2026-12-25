@@ -1,0 +1,11 @@
+# Regression test for #1268: If the callback of a oneof submessage consumed all
+# of its data, the rest of the parent messages was not decoded.
+
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_STRUCT_FIELD_CALLBACK')
+env.SkipTestIfFlag('PB_NO_DEFAULT_VALUES')
+
+env.NanopbProto("test")
+p = env.Program(["test.c", "test.pb.c", env['NANOPB_DECODER_OBJS']])
+env.RunTest(p)
