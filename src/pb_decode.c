@@ -1720,6 +1720,33 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
         }
     }
 
+#if !PB_NO_STRUCT_FIELD_CALLBACK
+    /* Submessages can have a separate message-level callback that is called
+     * before decoding the message. Typically it is used to set callback fields
+     * inside oneofs. */
+    if (PB_LTYPE(field->type) == PB_LTYPE_SUBMSG_W_CB
+        && field->pSize != NULL
+        && (field->type & PB_TYPE_FLAG_FIXARRAY) == 0)
+    {
+        /* Message callback is stored right before pSize. */
+        pb_callback_t *callback = (pb_callback_t*)field->pSize - 1;
+        if (callback->funcs.decode)
+        {
+            bool status = callback->funcs.decode(ctx, field, &callback->arg);
+
+            if (!status || ctx->bytes_left == 0)
+            {
+                status &= pb_decode_close_substream(ctx, frame->old_length);
+
+                if (status)
+                    return PB_WALK_NEXT_ITEM;
+                else
+                    return PB_WALK_EXIT_ERR;
+            }
+        }
+    }
+#endif
+
     if (need_init)
     {
 #if !PB_NO_DEFAULT_VALUES
@@ -1733,34 +1760,6 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
         }
 #endif
     }
-
-#if !PB_NO_STRUCT_FIELD_CALLBACK
-    /* Submessages can have a separate message-level callback that is called
-     * before decoding the message. Typically it is used to set callback fields
-     * inside oneofs. */
-    if (PB_LTYPE(field->type) == PB_LTYPE_SUBMSG_W_CB
-        && field->pSize != NULL
-        && (field->type & PB_TYPE_FLAG_FIXARRAY) == 0)
-    {
-        /* Message callback is stored right before pSize. */
-        pb_callback_t *callback = (pb_callback_t*)field->pSize - 1;
-        bool status = true;
-        if (callback->funcs.decode)
-        {
-            status = callback->funcs.decode(ctx, field, &callback->arg);
-        }
-
-        if (!status || ctx->bytes_left == 0)
-        {
-            status &= pb_decode_close_substream(ctx, frame->old_length);
-
-            if (status)
-                return PB_WALK_NEXT_ITEM;
-            else
-                return PB_WALK_EXIT_ERR;
-        }
-    }
-#endif
 
     /* Descend to iterate through submessage fields */
     PB_OPT_ASSERT(field->submsg_desc->struct_size == field->data_size);
