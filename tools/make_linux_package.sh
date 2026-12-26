@@ -3,7 +3,7 @@
 # Run this script in the top nanopb directory to create a binary package
 # for Linux users.
 
-# Requires: protobuf, python-protobuf, pyinstaller
+# Python packages: protobuf, grpcio-tools, pyinstaller, tree-sitter, tree-sitter-c
 
 set -e
 set -x
@@ -29,13 +29,17 @@ git archive HEAD | tar x -C $DEST
 mv $DEST/generator/dist/nanopb_generator $DEST/generator-bin
 cp $DEST/generator/dist/protoc/protoc $DEST/generator-bin
 
+# Bundle the updater separately, including the licenses in the package metadata.
+( cd $DEST/generator; python3 -m PyInstaller --onefile --distpath ../generator-bin \
+    --copy-metadata tree-sitter --copy-metadata tree-sitter-c ../tools/nanopb_api_updater.py )
+
 # Include Google's descriptor.proto and nanopb.proto
 mkdir -p $DEST/generator-bin/grpc_tools/
 cp -pr $(python3 -c 'import grpc_tools, os.path; print(os.path.dirname(grpc_tools.__file__))')/_proto $DEST/generator-bin/grpc_tools/
 cp -pr $DEST/generator/proto $DEST/generator-bin/proto
 
 # Remove temp files
-rm -rf $DEST/generator/dist $DEST/generator/build $DEST/generator/nanopb_generator.spec
+rm -rf $DEST/generator/dist $DEST/generator/build $DEST/generator/*.spec
 
 # Make the nanopb generator available as a protoc plugin
 cp $DEST/generator-bin/nanopb_generator $DEST/generator-bin/protoc-gen-nanopb

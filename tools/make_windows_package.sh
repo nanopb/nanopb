@@ -4,6 +4,8 @@
 # for Windows users. This script is designed to run under MingW/MSYS bash
 # and requires the following tools: git, make, zip, unix2dos
 
+# Python packages: protobuf, grpcio-tools, pyinstaller, tree-sitter, tree-sitter-c
+
 set -e
 set -x
 
@@ -27,6 +29,10 @@ git archive HEAD | tar x -C $DEST
 ( cd $DEST/generator; python3 -m PyInstaller protoc  )
 mv $DEST/generator/dist/nanopb_generator $DEST/generator-bin
 cp $DEST/generator/dist/protoc/protoc.exe $DEST/generator-bin
+
+# Bundle the updater separately, including the licenses in the package metadata.
+( cd $DEST/generator; python3 -m PyInstaller --onefile --distpath ../generator-bin \
+    --copy-metadata tree-sitter --copy-metadata tree-sitter-c ../tools/nanopb_api_updater.py )
 
 # Include Google's descriptor.proto and nanopb.proto
 mkdir -p $DEST/generator-bin/grpc_tools/
