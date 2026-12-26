@@ -53,7 +53,9 @@ Porting from earlier nanopb versions to 1.0 is easiest done using [tools/nanopb_
 It automatically processes C source code and header files to make the required changes.
 Effort has been made to make the conversion as robust as possible, and the script attempts to retain all existing code formatting such as indentation style.
 
-To use the script, the Python packages `tree-sitter` and `tree-sitter-c` are needed.
+Binary packages include `generator-bin/nanopb_api_updater` (`nanopb_api_updater.exe` on Windows).
+It updates files in place. Use `generator-bin/nanopb_api_updater --stdout main.c` to preview the changes.
+Only the Python script requires installing the `tree-sitter` and `tree-sitter-c` packages.
 
 List of conversions that the script is able to perform automatically:
 

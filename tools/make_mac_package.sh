@@ -3,7 +3,7 @@
 # Run this script in the top nanopb directory to create a binary package
 # for Mac OS X users.
 
-# Requires: protobuf, python-protobuf, pyinstaller
+# Python packages: protobuf, grpcio-tools, pyinstaller, tree-sitter, tree-sitter-c
 
 set -e
 set -x
@@ -37,6 +37,10 @@ git archive HEAD | tar x -C $DEST
 ( cd $DEST/generator; python3 -m PyInstaller --collect-all grpc_tools.grpc_version protoc  )
 mv $DEST/generator/dist/nanopb_generator $DEST/generator-bin
 cp $DEST/generator/dist/protoc/protoc $DEST/generator-bin
+
+# Bundle the updater separately, including the licenses in the package metadata.
+( cd $DEST/generator; python3 -m PyInstaller --onefile --distpath ../generator-bin \
+    --copy-metadata tree-sitter --copy-metadata tree-sitter-c ../tools/nanopb_api_updater.py )
 
 # Include Google's descriptor.proto and nanopb.proto
 cp -pr $(python3 -c 'import grpc_tools, os.path; print(os.path.dirname(grpc_tools.__file__))')/_proto $DEST/generator-bin/grpc_tools/
