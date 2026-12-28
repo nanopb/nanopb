@@ -1,0 +1,8 @@
+# Regression test: submsg_callback on a map field made the generator discard
+# the message type of the map entries, so that the header did not compile.
+
+Import("env")
+
+env.NanopbProto("map_submsg_callback.proto")
+p = env.Program(["map_submsg_callback.c", "map_submsg_callback.pb.c", env['NANOPB_DECODER_OBJS']])
+env.RunTest(p)
