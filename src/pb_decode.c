@@ -2119,10 +2119,12 @@ static bool checkreturn pb_decode_walk_begin(pb_decode_ctx_t *ctx, const pb_msgd
         (void)pb_walk_init(&state, msgdesc, dest_struct, PB_WALK_CB(pb_release_walk_cb));
         PB_WALK_SET_STACKBUF(&state, stackbuf);
         state.ctx = ctx;
-        /* Releasing must traverse the whole structure even if decoding
-         * stopped at the nesting limit, otherwise the deepest
-         * allocations would leak. */
-        state.max_depth = (pb_fieldidx_t)-1;
+        /* decode_submsg() allocates the submessage before pb_walk()
+         * checks the nesting limit, so the structure can be one level
+         * deeper than decoding could enter. Allow release to enter
+         * that one extra level, but keep a limit so that a cyclic
+         * structure cannot make release loop forever. */
+        state.max_depth = PB_MESSAGE_NESTING_MAX + 1;
         (void)pb_walk(&state);
 #endif
 
@@ -2188,9 +2190,9 @@ static bool checkreturn pb_decode_walk_reuse(pb_decode_ctx_t *ctx, const pb_msgd
         state->retval = PB_WALK_IN;
         state->callback = PB_WALK_CB(pb_release_walk_cb);
         state->next_stacksize = 0;
-        /* See pb_decode_walk_begin(): release must not stop at the
-         * nesting limit that decoding hit. */
-        state->max_depth = (pb_fieldidx_t)-1;
+        /* See pb_decode_walk_begin(): release may need to enter one
+         * level more than decoding could. */
+        state->max_depth = old_max_depth + 1;
         (void)pb_walk(state);
         state->max_depth = old_max_depth;
         state->callback = PB_WALK_CB(pb_decode_walk_cb);
@@ -2552,9 +2554,6 @@ bool pb_release_s(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc, void *dest_
     (void)pb_walk_init(&state, msgdesc, dest_struct, PB_WALK_CB(pb_release_walk_cb));
     PB_WALK_SET_STACKBUF(&state, stackbuf);
     state.ctx = ctx;
-    /* The structure already exists in memory, so releasing it must
-     * not stop at the decode nesting limit. */
-    state.max_depth = (pb_fieldidx_t)-1;
 
     return pb_walk(&state);
 }
