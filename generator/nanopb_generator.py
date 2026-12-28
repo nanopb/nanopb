@@ -2269,7 +2269,7 @@ class ProtoFile:
                 map_entries[str(msg.name)] = msg
 
             for field in msg.all_fields():
-                if field.pbtype == 'MESSAGE':
+                if field.pbtype in ['MESSAGE', 'MSG_W_CB']:
                     types_used.add(str(field.submsgname))
 
         for name, msg in map_entries.items():

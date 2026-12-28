@@ -1,0 +1,7 @@
+syntax = "proto3";
+
+import "nanopb.proto";
+
+message MapMessage {
+    map<uint32, uint32> numbers = 1 [(nanopb).max_count = 4, (nanopb).submsg_callback = true];
+}
