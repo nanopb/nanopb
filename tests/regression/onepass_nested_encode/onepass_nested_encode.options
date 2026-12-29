@@ -1,0 +1,2 @@
+Payload.text    max_size:64
+Inner.payload   type:FT_CALLBACK

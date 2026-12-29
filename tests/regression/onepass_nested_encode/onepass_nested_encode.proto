@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+message Payload {
+    string text = 11;
+    uint32 number = 12;
+}
+
+message Inner {
+    uint32 start = 1;
+    Payload payload = 2;
+    uint32 end = 3;
+}
+
+message Outer {
+    Inner inner = 1;
+    uint32 end = 2;
+}

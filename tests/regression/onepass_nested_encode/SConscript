@@ -1,0 +1,12 @@
+# Regression test for pb_encode() called from a field callback inside a
+# submessage, when the output is a callback stream with a memory buffer:
+# the encoding failed with "onepass flush".
+
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_STREAM_CALLBACK')
+env.SkipTestIfFlag('PB_NO_STRUCT_FIELD_CALLBACK')
+
+env.NanopbProto(["onepass_nested_encode", "onepass_nested_encode.options"])
+p = env.Program(["onepass_nested_encode.c", "onepass_nested_encode.pb.c", env['NANOPB_ENCODER_OBJS']])
+env.RunTest(p)

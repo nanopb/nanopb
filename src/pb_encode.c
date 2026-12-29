@@ -786,6 +786,15 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_encode_walk_cb(pb_walk_state_t *state)
         bool size_only = (ctx->flags & PB_ENCODE_CTX_FLAG_SIZING);
         bool onepass_size = (ctx->flags & PB_ENCODE_CTX_FLAG_ONEPASS_SIZING);
 
+#if !PB_NO_STREAM_CALLBACK
+        if (onepass_size && submsgsize >= ctx->buffer_count)
+        {
+            // The buffer filled up inside a pb_encode() call made by a field
+            // callback, and the SIZING flag was cleared when that call returned.
+            size_only = true;
+        }
+#endif
+
         if (nested && size_only)
         {
             // This was part of upper level sizing pass,
@@ -950,6 +959,13 @@ bool checkreturn pb_encode_s(pb_encode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
     if (!status)
     {
         PB_RETURN_ERROR(ctx, state.errmsg);
+    }
+
+    if (ctx->flags & PB_ENCODE_CTX_FLAG_ONEPASS_SIZING)
+    {
+        // Called from a field callback inside a submessage that is still being
+        // sized. The outer pb_encode() writes out the buffer.
+        return true;
     }
 
     return pb_flush_write_buffer(ctx);
