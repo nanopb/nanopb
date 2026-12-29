@@ -3,6 +3,8 @@
 
 Import("env")
 
+env.SkipTestIfFlag('PB_NO_STRUCT_FIELD_CALLBACK')
+
 env.NanopbProto("map_submsg_callback.proto")
 p = env.Program(["map_submsg_callback.c", "map_submsg_callback.pb.c", env['NANOPB_DECODER_OBJS']])
 env.RunTest(p)
