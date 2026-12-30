@@ -1,0 +1,15 @@
+syntax = "proto2";
+
+import "nanopb.proto";
+
+message SubMessage {
+    optional int32 value = 1;
+}
+
+message TestMessage {
+    option (nanopb_msgopt).sort_has_beginning = true;
+
+    optional int32 first = 1;
+    optional SubMessage sub = 2 [(nanopb).submsg_callback = true];
+    optional int32 last = 3;
+}
