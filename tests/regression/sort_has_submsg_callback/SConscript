@@ -1,0 +1,11 @@
+# Regression test: with sort_has_beginning, the has_ field of an optional
+# submsg_callback field was moved away from its callback, so the decoder
+# read the callback from the wrong place in the struct.
+
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_STRUCT_FIELD_CALLBACK')
+
+env.NanopbProto("sort_has_submsg_callback.proto")
+p = env.Program(["sort_has_submsg_callback.c", "sort_has_submsg_callback.pb.c", env['NANOPB_DECODER_OBJS']])
+env.RunTest(p)

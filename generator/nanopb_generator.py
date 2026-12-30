@@ -820,6 +820,10 @@ class Field(ProtoElement):
                                     "but submsg_callback is not supported for fixed count "
                                     "arrays." % self.name)
                 self.pbtype = 'MSG_W_CB'
+
+                # The decoder finds the callback right before the has_ field,
+                # so the has_ field cannot be moved to the beginning.
+                self.sort_has_beginning = False
         else:
             raise NotImplementedError(desc.type)
 
