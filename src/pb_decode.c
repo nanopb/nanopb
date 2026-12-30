@@ -2076,6 +2076,56 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
     return PB_WALK_OUT;
 }
 
+#if !PB_NO_MALLOC
+// Release allocations of a message that failed to decode. When a decode walk
+// state is already active (nested decode from a callback), reuse it instead of
+// allocating a second walk stack buffer through pb_release_s().
+static void pb_release_on_decode_error(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
+                                       void *dest_struct, size_t struct_size)
+{
+    pb_walk_state_t *state = ctx->walk_state;
+    if (state != NULL &&
+        state->callback == PB_WALK_CB(pb_decode_walk_cb) &&
+        state->ctx == ctx)
+    {
+        pb_field_iter_t orig_iter = state->iter;
+        uint32_t old_flags = state->flags;
+        bool raised_depth = false;
+        bool released;
+
+        // A positive depth baseline makes pb_walk() return at the boundary of the
+        // destination message instead of continuing into the parent message.
+        // pb_decode_walk_reuse() already has its own baseline.
+        if (state->depth == 0)
+        {
+            state->depth = 1;
+            raised_depth = true;
+        }
+
+        state->flags = 0;
+        state->iter.pData = dest_struct;
+        state->iter.submsg_desc = msgdesc;
+        state->retval = PB_WALK_IN;
+        state->callback = PB_WALK_CB(pb_release_walk_cb);
+        state->next_stacksize = 0;
+        released = pb_walk(state);
+
+        state->callback = PB_WALK_CB(pb_decode_walk_cb);
+        state->iter = orig_iter;
+        state->flags = old_flags;
+        if (raised_depth)
+            state->depth = 0;
+
+        if (released)
+            return;
+        // The active walk state did not have enough nesting or stack budget to
+        // release the whole message. Fall back to standalone release for the rest.
+    }
+
+    (void)pb_release_s(ctx, msgdesc, dest_struct, struct_size);
+}
+#endif
+
 // Allocate stack buffer and run pb_walk() for decoding the message
 static bool checkreturn pb_decode_walk_begin(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc, void *dest_struct)
 {
@@ -2138,6 +2188,9 @@ static bool checkreturn pb_decode_walk_begin(pb_decode_ctx_t *ctx, const pb_msgd
 static bool checkreturn pb_decode_walk_reuse(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc, void *dest_struct)
 {
     bool status = true;
+#if !PB_NO_MALLOC
+    bool initialized = true;
+#endif
     pb_walk_state_t *state = ctx->walk_state;
     void *orig_pData = state->iter.pData;
     uint32_t old_flags = state->flags;
@@ -2159,6 +2212,10 @@ static bool checkreturn pb_decode_walk_reuse(pb_decode_ctx_t *ctx, const pb_msgd
         {
             PB_SET_ERROR(ctx, "failed to set defaults");
             status = false;
+#if !PB_NO_MALLOC
+            // The destination was never initialized, so it must not be released.
+            initialized = false;
+#endif
         }
         state->callback = PB_WALK_CB(pb_decode_walk_cb);
 #endif
@@ -2179,18 +2236,12 @@ static bool checkreturn pb_decode_walk_reuse(pb_decode_ctx_t *ctx, const pb_msgd
         }
     }
 
-    /* Release allocations on failure*/
+    /* Release allocations on failure. If setting defaults failed, the
+     * destination was never initialized and must not be released. */
 #if !PB_NO_MALLOC
-    if (!status)
+    if (!status && initialized)
     {
-        state->flags = 0;
-        state->iter.pData = dest_struct;
-        state->iter.submsg_desc = msgdesc;
-        state->retval = PB_WALK_IN;
-        state->callback = PB_WALK_CB(pb_release_walk_cb);
-        state->next_stacksize = 0;
-        (void)pb_walk(state);
-        state->callback = PB_WALK_CB(pb_decode_walk_cb);
+        pb_release_on_decode_error(ctx, msgdesc, dest_struct, msgdesc->struct_size);
     }
 #endif
 
@@ -2224,7 +2275,7 @@ bool checkreturn pb_decode_s(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
             {
                 // With PB_DECODE_NOINIT the structure may already hold data
                 // from an earlier decode. Release it like on any other error.
-                (void)pb_release_s(ctx, msgdesc, dest_struct, struct_size);
+                pb_release_on_decode_error(ctx, msgdesc, dest_struct, struct_size);
             }
 #endif
             return false;

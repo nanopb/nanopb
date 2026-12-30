@@ -39,4 +39,5 @@ message RepeatedMessage
 {
     required int32 first = 1;
     repeated SubMessage subs = 2 [(nanopb).type = FT_CALLBACK];
+    optional string tail = 3 [(nanopb).type = FT_POINTER];
 }
