@@ -358,10 +358,122 @@ static bool test_DelimitedNoinitError()
     return true;
 }
 
+/* Build a payload of `levels` nested SubMessages, each containing a
+ * single dynamic_submsg entry (tag 3, wire type 2 => 0x1A). */
+static size_t build_nested_submsg(uint8_t *buffer, size_t bufsize, int levels)
+{
+    size_t len = 0;
+    int i;
+    for (i = 0; i < levels; i++)
+    {
+        /* Varint length prefix, at most 5 bytes for these sizes */
+        uint8_t hdr[6];
+        size_t hdrlen = 1;
+        size_t remaining = len;
+        hdr[0] = 0x1A;
+        do {
+            hdr[hdrlen++] = (uint8_t)(remaining & 0x7F);
+            remaining >>= 7;
+            if (remaining)
+                hdr[hdrlen - 1] |= 0x80;
+        } while (remaining);
+
+        if (len + hdrlen > bufsize)
+            return 0;
+        memmove(buffer + hdrlen, buffer, len);
+        memcpy(buffer, hdr, hdrlen);
+        len += hdrlen;
+    }
+    return len;
+}
+
+/* Decoding a message nested deeper than PB_MESSAGE_NESTING_MAX fails,
+ * and the error path must release every allocation made before the
+ * limit was hit. decode_submsg() allocates the submessage before
+ * pb_walk() checks the depth, so the partially built structure is one
+ * level deeper than decoding could enter. */
+static bool test_MaxDepthRelease()
+{
+    /* Comfortably past the limit, whatever it is configured to. */
+    const int levels = PB_MESSAGE_NESTING_MAX + 2;
+    uint8_t *buffer = malloc((size_t)levels * 8);
+    size_t msgsize;
+    TEST(buffer != NULL);
+    msgsize = build_nested_submsg(buffer, (size_t)levels * 8, levels);
+    TEST(msgsize > 0);
+
+    {
+        SubMessage msg = SubMessage_init_zero;
+        pb_decode_ctx_t stream;
+        pb_init_decode_ctx_for_buffer(&stream, buffer, msgsize);
+#if PB_NO_DEFAULT_ALLOCATOR
+        stream.allocator = malloc_wrappers_allocator;
+#endif
+        TEST(!pb_decode(&stream, SubMessage_fields, &msg));
+        TEST(get_alloc_count() == 0);
+    }
+
+    free(buffer);
+    return true;
+}
+
+/* Same, but decoding the nested message from a field callback, which
+ * reuses the walk state (pb_decode_walk_reuse). RepeatedMessage.subs
+ * is a callback field; the payload is one subs entry (tag 2 => 0x12)
+ * wrapping the nested SubMessage payload. */
+static bool maxdepth_decode_cb(pb_decode_ctx_t *stream, const pb_field_iter_t *field, void **arg)
+{
+    SubMessage sub = SubMessage_init_zero;
+    (void)field; (void)arg;
+    return pb_decode(stream, SubMessage_fields, &sub);
+}
+
+static bool test_MaxDepthReleaseCallback()
+{
+    const int levels = PB_MESSAGE_NESTING_MAX + 2;
+    uint8_t *buffer = malloc((size_t)levels * 8 + 8);
+    size_t msgsize;
+    TEST(buffer != NULL);
+    msgsize = build_nested_submsg(buffer + 8, (size_t)levels * 8, levels);
+    TEST(msgsize > 0);
+
+    /* Wrap in RepeatedMessage.subs entry header, built backwards
+     * into the 8 spare bytes. */
+    {
+        uint8_t hdr[6];
+        size_t hdrlen = 1;
+        size_t remaining = msgsize;
+        hdr[0] = 0x12;
+        do {
+            hdr[hdrlen++] = (uint8_t)(remaining & 0x7F);
+            remaining >>= 7;
+            if (remaining)
+                hdr[hdrlen - 1] |= 0x80;
+        } while (remaining);
+        memcpy(buffer + 8 - hdrlen, hdr, hdrlen);
+
+        {
+            RepeatedMessage msg = RepeatedMessage_init_zero;
+            pb_decode_ctx_t stream;
+            pb_init_decode_ctx_for_buffer(&stream, buffer + 8 - hdrlen, msgsize + hdrlen);
+#if PB_NO_DEFAULT_ALLOCATOR
+            stream.allocator = malloc_wrappers_allocator;
+#endif
+            msg.subs.funcs.decode = maxdepth_decode_cb;
+            TEST(!pb_decode(&stream, RepeatedMessage_fields, &msg));
+            TEST(get_alloc_count() == 0);
+        }
+    }
+
+    free(buffer);
+    return true;
+}
+
 int main()
 {
     if (test_TestMessage() && test_OneofMessage() && test_Garbage() && test_StaticRepeatedError() &&
-        test_DelimitedNoinitError())
+        test_DelimitedNoinitError() && test_MaxDepthRelease() &&
+        test_MaxDepthReleaseCallback())
         return 0;
     else
         return 1;
