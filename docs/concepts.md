@@ -280,6 +280,7 @@ Common error messages are:
 * **"array overflow"**:           Number of array entries exceeds the specified `max_count`.
 * **"bytes overflow"**:           Length of a `bytes` field exceeds the specified `max_size`.
 * **"callback failed"**:          Field callback returned `false` without setting `errmsg`.
+* **"embedded null in string"**: String data contained a null byte, which cannot be represented in a C string.
 * **"end-of-stream"**:            Input data ended at the middle of a protobuf element.
 * **"failed to set defaults"**:   Internal error when decoding the default value for a field.
 * **"fixed_count mismatch"**:     Decoded length didn't match the size of a `fixed_count` array.

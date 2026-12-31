@@ -2679,6 +2679,16 @@ static bool checkreturn pb_dec_string(pb_decode_ctx_t *ctx, const pb_field_iter_
     if (!pb_read(ctx, dest, size))
         return false;
 
+    /* A C string cannot represent an embedded null byte. Accepting one
+     * would silently truncate the value at the null byte (changing the
+     * message when it is re-encoded) and hide any trailing bytes from
+     * the UTF-8 validation below, so reject it instead. Fields that
+     * need to carry null bytes should use the bytes type. */
+    if (memchr(dest, 0, size) != NULL)
+    {
+        PB_RETURN_ERROR(ctx, "embedded null in string");
+    }
+
 #if !PB_NO_VALIDATE_UTF8
     if ((ctx->flags & PB_DECODE_CTX_FLAG_NO_VALIDATE_UTF8) == 0 &&
         !pb_validate_utf8((const char*)dest))
