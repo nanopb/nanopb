@@ -1705,6 +1705,12 @@ static pb_walk_retval_t decode_submsg(pb_decode_ctx_t *ctx, pb_walk_state_t *sta
             memset(field->pData, 0, field->data_size);
             need_init = true;
         }
+        else
+        {
+            PB_OPT_ASSERT(false);
+            PB_SET_ERROR(ctx, "null descriptor");
+            return PB_WALK_EXIT_ERR;
+        }
 #else
         PB_SET_ERROR(ctx, "no malloc support");
         return PB_WALK_EXIT_ERR;
