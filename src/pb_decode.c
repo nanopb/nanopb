@@ -2076,37 +2076,14 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
 }
 
 // Allocate stack buffer and run pb_walk() for decoding the message
-static bool checkreturn pb_decode_walk_begin(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc, void *dest_struct)
+static bool checkreturn pb_decode_walk_begin(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
+                                             void *dest_struct, pb_walk_cb_t callback)
 {
     pb_walk_state_t state;
     bool status;
     PB_WALK_DECLARE_STACKBUF(PB_DECODE_INITIAL_STACKSIZE) stackbuf;
 
-    /* Set default values, if needed */
-    if ((ctx->flags & PB_DECODE_CTX_FLAG_NOINIT) == 0)
-    {
-#if PB_CAN_ZEROINIT_MESSAGES
-        memset(dest_struct, 0, msgdesc->struct_size);
-#else
-        (void)pb_walk_init(&state, msgdesc, dest_struct, PB_WALK_CB(pb_defaults_walk_cb));
-        PB_WALK_SET_STACKBUF(&state, stackbuf);
-        if (!pb_walk(&state))
-        {
-            PB_RETURN_ERROR(ctx, "failed to set defaults");
-        }
-#endif
-    }
-
-#if !PB_NO_STREAM_CALLBACK
-    if (ctx->stream_callback != NULL)
-    {
-        if (ctx->buffer_size < PB_VARINT_MAX_LENGTH)
-            PB_RETURN_ERROR(ctx, "need buffer");
-    }
-#endif
-
-    /* Decode the message */
-    (void)pb_walk_init(&state, msgdesc, dest_struct, PB_WALK_CB(pb_decode_walk_cb));
+    (void)pb_walk_init(&state, msgdesc, dest_struct, callback);
     PB_WALK_SET_STACKBUF(&state, stackbuf);
     state.ctx = ctx;
     state.next_stacksize = stacksize_for_msg(msgdesc);
@@ -2116,25 +2093,12 @@ static bool checkreturn pb_decode_walk_begin(pb_decode_ctx_t *ctx, const pb_msgd
     status = pb_walk(&state);
     ctx->walk_state = old_walkstate;
 
-    if (!status)
-    {
-        PB_SET_ERROR(ctx, state.errmsg);
-
-#if !PB_NO_MALLOC
-        (void)pb_walk_init(&state, msgdesc, dest_struct, PB_WALK_CB(pb_release_walk_cb));
-        PB_WALK_SET_STACKBUF(&state, stackbuf);
-        state.ctx = ctx;
-        (void)pb_walk(&state);
-#endif
-
-        return false;
-    }
-
-    return true;
+    return status;
 }
 
-// Reuse already allocated pb_walk_state_t and decode the message
-static bool checkreturn pb_decode_walk_reuse(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc, void *dest_struct)
+// Reuse already allocated pb_walk_state_t for pb_walk()
+static bool checkreturn pb_decode_walk_reuse(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
+                                             void *dest_struct, pb_walk_cb_t callback)
 {
     bool status = true;
     pb_walk_state_t *state = ctx->walk_state;
@@ -2142,64 +2106,25 @@ static bool checkreturn pb_decode_walk_reuse(pb_decode_ctx_t *ctx, const pb_msgd
     uint32_t old_flags = state->flags;
     state->depth += 1;
 
-    /* Set default values, if needed */
-    if ((ctx->flags & PB_DECODE_CTX_FLAG_NOINIT) == 0)
+    state->flags = 0;
+    state->iter.pData = dest_struct;
+    state->iter.submsg_desc = msgdesc;
+    state->retval = PB_WALK_IN;
+    state->callback = callback;
+    state->next_stacksize = stacksize_for_msg(msgdesc);
+    if (!pb_walk(state))
     {
-#if PB_CAN_ZEROINIT_MESSAGES
-        memset(dest_struct, 0, msgdesc->struct_size);
-#else
-        state->flags = 0;
-        state->iter.pData = dest_struct;
-        state->iter.submsg_desc = msgdesc;
-        state->retval = PB_WALK_IN;
-        state->callback = PB_WALK_CB(pb_defaults_walk_cb);
-        state->next_stacksize = 0;
-        if (!pb_walk(state))
-        {
-            PB_SET_ERROR(ctx, "failed to set defaults");
-            status = false;
-        }
-        state->callback = PB_WALK_CB(pb_decode_walk_cb);
-#endif
+        PB_SET_ERROR(ctx, state->errmsg);
+        status = false;
     }
-
-    /* Decode message contents */
-    if (status)
-    {
-        state->flags = 0;
-        state->iter.pData = dest_struct;
-        state->iter.submsg_desc = msgdesc;
-        state->retval = PB_WALK_IN;
-        state->next_stacksize = stacksize_for_msg(msgdesc);
-        if (!pb_walk(state))
-        {
-            PB_SET_ERROR(ctx, state->errmsg);
-            status = false;
-        }
-    }
-
-    /* Release allocations on failure*/
-#if !PB_NO_MALLOC
-    if (!status)
-    {
-        state->flags = 0;
-        state->iter.pData = dest_struct;
-        state->iter.submsg_desc = msgdesc;
-        state->retval = PB_WALK_IN;
-        state->callback = PB_WALK_CB(pb_release_walk_cb);
-        state->next_stacksize = 0;
-        (void)pb_walk(state);
-        state->callback = PB_WALK_CB(pb_decode_walk_cb);
-    }
-#endif
 
     state->iter.pData = orig_pData;
     state->flags = old_flags;
     state->depth -= 1;
+    state->callback = PB_WALK_CB(pb_decode_walk_cb);
 
     return status;
 }
-
 
 bool checkreturn pb_decode_s(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
                              void *dest_struct, size_t struct_size)
@@ -2214,23 +2139,53 @@ bool checkreturn pb_decode_s(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
     pb_decode_ctx_flags_t orig_flags = ctx->flags;
     pb_size_t old_length = 0;
 
+    // If pb_decode() is called recursively from an user callback, we
+    // can reuse the same pb_walk_state_t to conserve stack space.
+#if PB_NO_CALLBACKS
+    bool can_reuse_walk_state = false;
+#else
+    bool can_reuse_walk_state = (ctx->walk_state != NULL
+        && ctx->walk_state->callback == PB_WALK_CB(pb_decode_walk_cb)
+        && ctx->walk_state->ctx == ctx);
+#endif
+
+    // Check if we need to initialize the message structure
+    if ((ctx->flags & PB_DECODE_CTX_FLAG_NOINIT) == 0)
+    {
+#if PB_CAN_ZEROINIT_MESSAGES
+        memset(dest_struct, 0, msgdesc->struct_size);
+#else
+        if (can_reuse_walk_state)
+            status = pb_decode_walk_reuse(ctx, msgdesc, dest_struct, PB_WALK_CB(pb_defaults_walk_cb));
+        else
+            status = pb_decode_walk_begin(ctx, msgdesc, dest_struct, PB_WALK_CB(pb_defaults_walk_cb));
+
+        if (!status)
+            PB_SET_ERROR(ctx, "failed to set defaults");
+#endif
+    }
+
+#if !PB_NO_STREAM_CALLBACK
+    if (ctx->stream_callback != NULL)
+    {
+        if (ctx->buffer_size < PB_VARINT_MAX_LENGTH)
+        {
+            status = false;
+            PB_SET_ERROR(ctx, "need buffer");
+        }
+    }
+#endif
+
+    // Read message length prefix if in delimited mode
     if (ctx->flags & PB_DECODE_CTX_FLAG_DELIMITED)
     {
         if (!pb_decode_open_substream(ctx, &old_length))
         {
-#if !PB_NO_MALLOC
-            if (ctx->flags & PB_DECODE_CTX_FLAG_NOINIT)
-            {
-                // With PB_DECODE_NOINIT the structure may already hold data
-                // from an earlier decode. Release it like on any other error.
-                (void)pb_release_s(ctx, msgdesc, dest_struct, struct_size);
-            }
-#endif
-            return false;
+            status = false;
         }
     }
 
-    // Clear flags:
+    // Clear flags before decoding starts:
     // PB_DECODE_CTX_FLAG_DELIMITED: This is handled above, clear it to avoid
     // it accidentally applying to recursive calls from user callbacks.
     //
@@ -2238,25 +2193,35 @@ bool checkreturn pb_decode_s(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc,
     // set by pb_readbyte() if EOF happens.
     ctx->flags &= (pb_decode_ctx_flags_t)~(PB_DECODE_CTX_FLAG_DELIMITED | PB_DECODE_CTX_FLAG_STREAM_EOF);
 
-    if (ctx->walk_state != NULL &&
-        ctx->walk_state->callback == PB_WALK_CB(pb_decode_walk_cb) &&
-        ctx->walk_state->ctx == ctx)
+    // Do the actual decoding, unless there is already a failure
+    if (status)
     {
-        // Reuse existing walk state variable to conserve stack space
-        status = pb_decode_walk_reuse(ctx, msgdesc, dest_struct);
-    }
-    else
-    {
-        // Allocate new walk state on stack
-        status = pb_decode_walk_begin(ctx, msgdesc, dest_struct);
+        if (can_reuse_walk_state)
+            status = pb_decode_walk_reuse(ctx, msgdesc, dest_struct, PB_WALK_CB(pb_decode_walk_cb));
+        else
+            status = pb_decode_walk_begin(ctx, msgdesc, dest_struct, PB_WALK_CB(pb_decode_walk_cb));
     }
 
+    // Restore DELIMITED flag if it was set
     if (orig_flags & PB_DECODE_CTX_FLAG_DELIMITED)
     {
         ctx->flags |= PB_DECODE_CTX_FLAG_DELIMITED;
         if (!pb_decode_close_substream(ctx, old_length))
             status = false;
     }
+
+    // If decoding failed, release any pointer allocations
+#if !PB_NO_MALLOC
+    if (!status)
+    {
+        bool release_status;
+        if (can_reuse_walk_state)
+            release_status = pb_decode_walk_reuse(ctx, msgdesc, dest_struct, PB_WALK_CB(pb_release_walk_cb));
+        else
+            release_status = pb_decode_walk_begin(ctx, msgdesc, dest_struct, PB_WALK_CB(pb_release_walk_cb));
+        PB_UNUSED(release_status);
+    }
+#endif
     
     return status;
 }
