@@ -791,6 +791,10 @@ class Field(ProtoElement):
                                     "but max_size is not given." % self.name)
 
                 self.ctype = 'pb_byte_t'
+                if self.allocation == 'POINTER' and self.rules == 'REPEATED':
+                    # Pointer to a variable number of items, same as when
+                    # max_count is not given.
+                    self.array_decl = ''
                 self.array_decl += '[%s]' % self.max_size
             elif self.allocation == 'STATIC':
                 self.pbtype = 'BYTES'

@@ -1,0 +1,8 @@
+syntax = "proto2";
+
+import "nanopb.proto";
+
+message TestMessage {
+    repeated bytes ids = 1 [(nanopb).type = FT_POINTER, (nanopb).fixed_length = true,
+                            (nanopb).max_size = 2, (nanopb).max_count = 4];
+}

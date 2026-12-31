@@ -1,0 +1,13 @@
+# Regression test: max_count on a repeated fixed_length bytes field with
+# FT_POINTER changed the type of the items, so that they could not be decoded.
+
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_MALLOC')
+env.SkipTestIfFlag('PB_NO_DEFAULT_ALLOCATOR')
+env.SkipTestIfFlag('PB_NO_FIXED_COUNT')
+
+env.NanopbProto("fixed_length.proto")
+test = env.Program(["fixed_length.c", "fixed_length.pb.c", env['NANOPB_OBJS']])
+env.RunTest(test)
+
