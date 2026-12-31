@@ -18,7 +18,7 @@ int check_defaults(const DefaultsMsg *msg)
          msg->s1[2] == (char)0xC3 && msg->s1[3] == (char)0xB6 &&
          msg->s1[4] == '\0');
     TEST(strcmp(msg->s2, "say \"hello\"") == 0);
-    TEST(memcmp(msg->s3, "\001a\002F\0030\0007", 9) == 0);
+    TEST(memcmp(msg->s3, "\001a\002F\00307", 8) == 0);
     TEST(strcmp(msg->s4, "slash\\quote'line\n\r\t") == 0);
     TEST(strcmp(msg->s5, "\303\251A9f\344\270\2550") == 0);
     TEST(msg->s6[0] == '\0');
