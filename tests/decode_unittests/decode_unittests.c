@@ -335,6 +335,15 @@ int main()
         TEST((S(&s,"\x00"), pb_dec_string(&s, &f) && d[0] == '\0'))
         TEST((S(&s,"\x04xyzz"), pb_dec_string(&s, &f) && strcmp(d, "xyzz") == 0))
         TEST((S(&s,"\x05xyzzy"), !pb_dec_string(&s, &f)))
+        TEST((S(&s,"\x02\xc3\xa4"), pb_dec_string(&s, &f) && strcmp(d, "\xc3\xa4") == 0))
+        TEST((S(&s,"\x03a\xff\xff"), !pb_dec_string(&s, &f)))
+
+        /* Embedded null byte cannot be represented in a C string and
+         * must not silently truncate the value or hide trailing bytes
+         * from UTF-8 validation. */
+        TEST((S(&s,"\x01\x00"), !pb_dec_string(&s, &f)))
+        TEST((S(&s,"\x04a\x00bc"), !pb_dec_string(&s, &f)))
+        TEST((S(&s,"\x04a\x00\xff\xff"), !pb_dec_string(&s, &f)))
     }
 
     {
