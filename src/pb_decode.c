@@ -1899,7 +1899,8 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_decode_walk_cb(pb_walk_state_t *state)
             // Load iterator information for the extension field contents.
             // Iterator will resume in the parent message after the extension
             // is done.
-            if (!pb_field_iter_load_extension(iter, extension))
+            if (!pb_field_iter_load_extension(iter, extension) ||
+                (iter->pField == NULL && PB_ATYPE(iter->type) != PB_ATYPE_CALLBACK))
             {
                 PB_SET_ERROR(ctx, "invalid extension");
                 return PB_WALK_EXIT_ERR;

@@ -322,11 +322,12 @@ void *pb_get_extension_data_ptr(pb_extension_t *extension)
     const pb_msgdesc_t *msg = (const pb_msgdesc_t*)extension->type;
 
     pb_type_t type = get_type_quick(msg, 0);
-    if (PB_ATYPE(type) == PB_ATYPE_POINTER)
+    if (PB_ATYPE(type) == PB_ATYPE_POINTER && PB_LTYPE(type) != PB_LTYPE_BYTES)
     {
         /* For pointer extensions, the pointer is stored directly
          * in the extension structure. This avoids having an extra
-         * indirection. */
+         * indirection. Bytes fields are an exception, because
+         * pb_bytes_t contains also the size and does not fit there. */
         return &extension->dest;
     }
     else

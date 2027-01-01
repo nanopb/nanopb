@@ -272,6 +272,9 @@ extension, you have to:
 1.  Allocate storage for your field, matching the datatype in the
     .proto. For example, for a `int32` field, you need a `int32_t`
     variable to store the value.
+    For fields with `FT_POINTER` type, the decoder allocates the storage and
+    writes the pointer to `dest`, so leave it as `NULL`. An exception is
+    `bytes` field, which needs a `pb_bytes_t` variable.
 2.  Create a `pb_extension_t` constant, with pointers to your variable
     and to the generated `pb_extension_type_t`.
 3.  Set the `message.extensions` pointer to point to the
