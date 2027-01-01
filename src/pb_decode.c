@@ -1456,9 +1456,12 @@ static inline pb_walk_stacksize_t stacksize_for_msg(const pb_msgdesc_t *msgdesc)
 static void set_required_field_present(pb_walk_state_t *state)
 {
 #if !PB_NO_REQUIRED_FIELD_CHECK
-    unsigned char *req_array = (unsigned char*)state->stack + sizeof(pb_decode_walk_stackframe_t);
     pb_fieldidx_t idx = state->iter.required_field_index;
-    req_array[idx / CHAR_BIT] = (unsigned char)(req_array[idx / CHAR_BIT] | (1 << (idx % CHAR_BIT)));
+    if (idx < state->iter.descriptor->required_field_count)
+    {
+        unsigned char *req_array = (unsigned char*)state->stack + sizeof(pb_decode_walk_stackframe_t);
+        req_array[idx / CHAR_BIT] = (unsigned char)(req_array[idx / CHAR_BIT] | (1 << (idx % CHAR_BIT)));
+    }
 #else
     PB_UNUSED(state);
 #endif

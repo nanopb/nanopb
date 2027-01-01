@@ -558,6 +558,53 @@ int main()
     }
 #endif
 
+#if !PB_NO_EXTENSIONS
+    {
+        typedef struct {
+            pb_extension_t *extensions;
+        } ext_parent_t;
+
+        static const uint32_t parent_field_info[] = {
+            PB_FIELDINFO_S(1, PB_ATYPE_STATIC | PB_HTYPE_OPTIONAL | PB_LTYPE_EXTENSION,
+                           0, sizeof(pb_extension_t*), 0, 0)
+            0
+        };
+        static const pb_msgdesc_t parent_msg = {
+            .struct_size = sizeof(ext_parent_t),
+            .field_count = 1,
+            .required_field_count = 0,
+            .largest_tag = 1,
+            .msg_flags = PB_MSGFLAG_EXTENSIBLE,
+            .field_info = parent_field_info
+        };
+        static const uint32_t ext100_field_info[] = {
+            PB_FIELDINFO_S(100, PB_ATYPE_STATIC | PB_HTYPE_REQUIRED | PB_LTYPE_VARINT,
+                           0, sizeof(int32_t), 0, 0)
+            0
+        };
+        static const pb_msgdesc_t ext100_msg = {
+            .struct_size = sizeof(int32_t),
+            .field_count = 1,
+            .required_field_count = 1,
+            .largest_tag = 100,
+            .msg_flags = 0,
+            .field_info = ext100_field_info
+        };
+
+        const pb_byte_t wire[] = { 0xA0, 0x06, 0x01, 0xA0, 0x06, 0x02 };
+        int32_t val = 0;
+        pb_extension_t ext = { &ext100_msg, &val, NULL, false };
+        ext_parent_t msg = { &ext };
+        pb_decode_ctx_t ctx;
+
+        COMMENT("Testing repeated required extension tag does not overflow required-field bitset")
+        pb_init_decode_ctx_for_buffer(&ctx, wire, sizeof(wire));
+        TEST(pb_decode(&ctx, &parent_msg, &msg));
+        TEST(ext.found);
+        TEST(val == 2);
+    }
+#endif
+
     if (status != 0)
         fprintf(stdout, "\n\nSome tests FAILED!\n");
 
