@@ -1,0 +1,13 @@
+# Regression test for extension fields with FT_POINTER type:
+# - bytes field was written over the 'next' pointer of pb_extension_t
+# - submessage with default values was decoded through a NULL pointer
+# - pb_release() did nothing if there were no other pointers in the message
+
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_MALLOC')
+env.SkipTestIfFlag('PB_NO_EXTENSIONS')
+
+env.NanopbProto("pointer_extensions.proto")
+p = env.Program(["pointer_extensions.c", "pointer_extensions.pb.c", env['NANOPB_OBJS']])
+env.RunTest(p)

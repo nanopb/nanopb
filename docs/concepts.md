@@ -286,7 +286,7 @@ Common error messages are:
 * **"fixed_count mismatch"**:     Decoded length didn't match the size of a `fixed_count` array.
 * **"fixed_length mismatch"**:    Decoded length didn't match a `fixed_length` bytes field.
 * **"invalid data_size"**:        Internal error or using `uint64_t` with `PB_WITHOUT_64BIT` set.
-* **"invalid extension"**:        The `pb_extension_t` in a message did not point to a valid descriptor.
+* **"invalid extension"**:        The `pb_extension_t` in a message did not point to a valid descriptor or had no destination.
 * **"invalid field type"**:       Internal error or corrupted message descriptor data.
 * **"invalid oneof tag"**:        The value of `which_` for a `oneof` doesn't match any member.
 * **"invalid utf8"**:             String data was not valid UTF-8 encoded text.

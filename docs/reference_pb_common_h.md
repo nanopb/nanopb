@@ -76,7 +76,7 @@ Returns a pointer to the data for an extension.
 
 For fields with `PB_ATYPE_POINTER`, this returns `&extension->dest`, as the payload pointer is directly stored in the extension structure. This avoids unnecessary extra indirection.
 
-For other field types, this returns `extension->dest`, which points to the data payload.
+For other field types and for `bytes` fields with `PB_ATYPE_POINTER`, this returns `extension->dest`, which points to the data payload.
 
 ### pb_ltype_to_wire_type
 

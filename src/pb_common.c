@@ -322,11 +322,12 @@ void *pb_get_extension_data_ptr(pb_extension_t *extension)
     const pb_msgdesc_t *msg = (const pb_msgdesc_t*)extension->type;
 
     pb_type_t type = get_type_quick(msg, 0);
-    if (PB_ATYPE(type) == PB_ATYPE_POINTER)
+    if (PB_ATYPE(type) == PB_ATYPE_POINTER && PB_LTYPE(type) != PB_LTYPE_BYTES)
     {
         /* For pointer extensions, the pointer is stored directly
          * in the extension structure. This avoids having an extra
-         * indirection. */
+         * indirection. Bytes fields are an exception, because
+         * pb_bytes_t contains also the size and does not fit there. */
         return &extension->dest;
     }
     else
@@ -678,6 +679,15 @@ bool pb_walk(pb_walk_state_t *state)
             iter->submessage_index = frame->submessage_index;
             iter->field_info_index = descsize(&state->iter) * frame->index;
             (void)load_descriptor_values(&state->iter);
+
+            if (iter->index >= iter->descriptor->field_count)
+            {
+                // The submessage was in an extension field, which is not part
+                // of the message descriptor. Restore the pointers in case the
+                // callback wants to enter the same submessage again.
+                iter->submsg_desc = (const pb_msgdesc_t*)old_desc;
+                iter->pData = old_msg;
+            }
 
             // Restore pData value for PB_WALK_NEXT_ITEM to work
             if (PB_HTYPE(iter->type) == PB_HTYPE_REPEATED &&

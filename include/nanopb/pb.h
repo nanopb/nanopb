@@ -919,7 +919,9 @@ struct pb_extension_s {
     const pb_msgdesc_t *type;
 
     /* Destination for the decoded data. This must match the datatype
-     * of the extension field. */
+     * of the extension field. If the field has pointer type, the pointer
+     * is stored here. An exception is bytes field with pointer type,
+     * for which this must point to a pb_bytes_t. */
     void *dest;
 
     /* Pointer to the next extension handler, or NULL.
