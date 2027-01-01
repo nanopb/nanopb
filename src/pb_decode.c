@@ -1567,9 +1567,12 @@ static bool decode_callback_field(pb_decode_ctx_t *ctx, pb_wire_type_t wire_type
 
     // Open a substream with limited length.
     // This informs the callback how much it can read.
-    pb_size_t old_length = ctx->bytes_left;
+    pb_size_t old_length;
     if (!open_callback_substream(ctx, wire_type, &old_length))
-        status = false;
+    {
+        // The substream is not open, so it must not be closed either.
+        return false;
+    }
 
 #if !PB_NO_STRUCT_FIELD_CALLBACK
     // SUBMSG_W_CB is meant to be used with oneof fields, where it permits
