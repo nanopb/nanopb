@@ -2729,6 +2729,7 @@ bool pb_decode_double_as_float(pb_decode_ctx_t *ctx, float *dest)
     int exponent;
     uint32_t mantissa;
     uint64_t value;
+    bool inexact;
     union { float f; uint32_t i; } out;
 
     if (!pb_decode_fixed64(ctx, &value))
@@ -2738,6 +2739,7 @@ bool pb_decode_double_as_float(pb_decode_ctx_t *ctx, float *dest)
     sign = (uint_least8_t)((value >> 63) & 1);
     exponent = (int)((value >> 52) & 0x7FF) - 1023;
     mantissa = (value >> 28) & 0xFFFFFF; /* Highest 24 bits */
+    inexact = (value & 0xFFFFFFF) != 0; /* Any of the lowest 28 bits set */
 
     /* Figure if value is in range representable by floats. */
     if (exponent == 1024)
@@ -2767,12 +2769,17 @@ bool pb_decode_double_as_float(pb_decode_ctx_t *ctx, float *dest)
         {
             /* Denormalized */
             mantissa |= 0x1000000;
+            if (mantissa & (((uint32_t)1 << (-126 - exponent)) - 1))
+                inexact = true;
             mantissa >>= (-126 - exponent);
             exponent = -127;
         }
 
-        /* Round off mantissa */
-        mantissa = (mantissa + 1) >> 1;
+        /* Round off mantissa, halfway cases to even like IEEE 754 */
+        if ((mantissa & 1) && !inexact)
+            mantissa = ((mantissa + 1) >> 1) & ~(uint32_t)1;
+        else
+            mantissa = (mantissa + 1) >> 1;
 
         /* Check if mantissa went over 2.0 */
         if (mantissa & 0x800000)

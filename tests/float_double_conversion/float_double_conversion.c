@@ -24,7 +24,12 @@ static const double testvalues[] = {
          1e-38,      -1e-38,       1e-39,       -1e-39,
    3.14159e-37,-3.14159e-37, 3.14159e-43, -3.14159e-43,
          1e-60,      -1e-60,       1e-45,       -1e-45,
-    0.99999999999999, -0.99999999999999, 127.999999999999, -127.999999999999
+    0.99999999999999, -0.99999999999999, 127.999999999999, -127.999999999999,
+    /* Exactly halfway between two floats, must round to even */
+    16777217.0, -16777217.0, 16777219.0, -16777219.0,
+    0x1.000001p0, 0x1.000003p0, 0x1.fffffep127 + 0x1p103,
+    /* Halfway cases of denormalized floats */
+    0x1p-150, 0x1.8p-149, 0x1.4p-148, -0x1.8p-149
 };
 
 #define TESTVALUES_COUNT (sizeof(testvalues)/sizeof(testvalues[0]))
