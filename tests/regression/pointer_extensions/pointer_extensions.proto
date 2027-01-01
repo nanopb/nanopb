@@ -1,0 +1,27 @@
+syntax = "proto2";
+
+import "nanopb.proto";
+
+message Inner {
+    optional int32 value = 1;
+}
+
+message SubMsg {
+    optional Inner inner = 1;
+    optional int32 value = 2 [default = 5];
+}
+
+message Container {
+    optional int32 value = 1;
+    extensions 100 to 200;
+}
+
+message Outer {
+    optional Container container = 1;
+}
+
+extend Container {
+    optional bytes bytes_ext = 100 [(nanopb).type = FT_POINTER];
+    optional SubMsg submsg_ext = 101 [(nanopb).type = FT_POINTER];
+    optional int32 int_ext = 102 [(nanopb).type = FT_POINTER];
+}

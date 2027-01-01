@@ -1500,6 +1500,10 @@ static bool check_all_required_fields_present(pb_walk_state_t *state)
 
 #if !PB_NO_MALLOC
 
+// Messages that can have pointers to release. The message descriptor does not
+// tell whether extension fields have pointer type.
+#define PB_MSGFLAGS_NEED_RELEASE (PB_MSGFLAG_R_HAS_PTRS | PB_MSGFLAG_R_HAS_EXTS)
+
 // Check if there is old data in the oneof union that needs to be released
 // prior to replacing it with a new value.
 // Return value:
@@ -1530,7 +1534,7 @@ static pb_walk_retval_t release_oneof(pb_walk_state_t *state, pb_field_iter_t *f
     pb_type_t type = old_field.type;
     if (PB_LTYPE_IS_SUBMSG(type) && PB_ATYPE(type) != PB_ATYPE_CALLBACK && !submsg_released)
     {
-        if (old_field.submsg_desc->msg_flags & PB_MSGFLAG_R_HAS_PTRS)
+        if ((old_field.submsg_desc->msg_flags & PB_MSGFLAGS_NEED_RELEASE) != 0)
         {
             // Recurse into the *old* submessage.
             // After it's done, pb_walk() restores iterator to point to the new field type
@@ -2484,7 +2488,7 @@ PB_WALK_CB_STATIC pb_walk_retval_t pb_release_walk_cb(pb_walk_state_t *state)
         }
 
         if (PB_LTYPE_IS_SUBMSG(iter->type) &&
-            (iter->submsg_desc->msg_flags & PB_MSGFLAG_R_HAS_PTRS) != 0)
+            (iter->submsg_desc->msg_flags & PB_MSGFLAGS_NEED_RELEASE) != 0)
         {
             // Descend into submessage
             PB_OPT_ASSERT(iter->submsg_desc->struct_size == iter->data_size);
@@ -2511,7 +2515,7 @@ bool pb_release_s(pb_decode_ctx_t *ctx, const pb_msgdesc_t *msgdesc, void *dest_
     if (!dest_struct)
         return true; /* Ignore NULL pointers, similar to free() */
 
-    if ((msgdesc->msg_flags & PB_MSGFLAG_R_HAS_PTRS) == 0)
+    if ((msgdesc->msg_flags & PB_MSGFLAGS_NEED_RELEASE) == 0)
         return true; /* No pointers inside this message */
 
     pb_walk_state_t state;
