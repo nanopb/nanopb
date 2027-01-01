@@ -1192,8 +1192,8 @@ typedef struct {
 #define PB_DS_PB_HTYPE_SINGULAR(ltype, structname, fieldname) PB_DS ## ltype(structname, fieldname)
 #define PB_DS_PB_HTYPE_OPTIONAL(ltype, structname, fieldname) PB_DS ## ltype(structname, fieldname)
 #define PB_DS_PB_HTYPE_ONEOF(ltype, structname, fieldname) PB_DS ## ltype(structname, PB_ONEOF_NAME(FULL, fieldname))
-#define PB_DS_PB_HTYPE_REPEATED(ltype, structname, fieldname) PB_DS ## ltype(structname, fieldname[0])
-#define PB_DS_PB_HTYPE_FIXARRAY(ltype, structname, fieldname) PB_DS ## ltype(structname, fieldname[0])
+#define PB_DS_PB_HTYPE_REPEATED(ltype, structname, fieldname) pb_membersize(structname, fieldname[0])
+#define PB_DS_PB_HTYPE_FIXARRAY(ltype, structname, fieldname) pb_membersize(structname, fieldname[0])
 #define PB_DS_PTR_PB_HTYPE_REQUIRED(ltype, structname, fieldname) PB_DS_PTR ## ltype(structname, fieldname)
 #define PB_DS_PTR_PB_HTYPE_SINGULAR(ltype, structname, fieldname) PB_DS_PTR ## ltype(structname, fieldname)
 #define PB_DS_PTR_PB_HTYPE_OPTIONAL(ltype, structname, fieldname) PB_DS_PTR ## ltype(structname, fieldname)
@@ -1208,7 +1208,9 @@ typedef struct {
 #define PB_DS_CB_PB_HTYPE_FIXARRAY(structname, fieldname) pb_membersize(structname, fieldname)
 
 /* To avoid padding bytes being counted to PB_LTYPE_BYTES field size,
- * we need to specialize the data size based on LTYPE */
+ * we need to specialize the data size based on LTYPE. This is not done
+ * for arrays, because there the data size is also the distance between
+ * the entries and has to include the padding. */
 #define PB_DS_PB_LTYPE_BOOL(structname, fieldname)               pb_membersize(structname, fieldname)
 #define PB_DS_PB_LTYPE_BYTES(structname, fieldname)              (pb_membersize(structname, fieldname.bytes) + offsetof(pb_bytes_array_t, bytes))
 #define PB_DS_PB_LTYPE_DOUBLE(structname, fieldname)             pb_membersize(structname, fieldname)

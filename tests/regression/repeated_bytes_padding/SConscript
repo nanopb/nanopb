@@ -1,0 +1,9 @@
+# Regression test for arrays of static bytes fields, where the compiler adds
+# padding after the bytes. The decoder and encoder did not take the padding
+# into account and used wrong addresses for all entries after the first one.
+
+Import("env")
+
+env.NanopbProto("test.proto")
+p = env.Program(["test.c", "test.pb.c", env['NANOPB_OBJS']])
+env.RunTest(p)
