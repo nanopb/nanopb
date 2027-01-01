@@ -1,0 +1,11 @@
+# Regression test for a callback field that has an invalid wire type or length.
+# The decoder skipped the rest of the stream, but did not update bytes_left.
+# If the decoding was then continued, it read past the end of the buffer.
+
+Import("env")
+
+env.SkipTestIfFlag('PB_NO_STRUCT_FIELD_CALLBACK')
+
+env.NanopbProto("test.proto")
+p = env.Program(["test.c", "test.pb.c", env['NANOPB_DECODER_OBJS']])
+env.RunTest(p)
