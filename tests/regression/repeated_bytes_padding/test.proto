@@ -1,0 +1,11 @@
+syntax = "proto2";
+
+import "nanopb.proto";
+
+message Repeated {
+    repeated bytes values = 1 [(nanopb).max_size = 5, (nanopb).max_count = 3];
+}
+
+message FixedCount {
+    repeated bytes values = 1 [(nanopb).max_size = 5, (nanopb).max_count = 3, (nanopb).fixed_count = true];
+}
