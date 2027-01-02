@@ -274,10 +274,17 @@ bool checkreturn pb_read(pb_decode_ctx_t *ctx, pb_byte_t *buf, pb_size_t count)
 
         if (buf == NULL)
         {
+            // Discard the data. If the stream has no temporary buffer,
+            // use a scratch buffer; otherwise to_read would be 0 and
+            // this loop would never make progress.
+            pb_byte_t scratch[16];
+            pb_byte_t *discard_buf = (ctx->buffer != NULL && ctx->buffer_size > 0) ? ctx->buffer : scratch;
+            pb_size_t discard_size = (ctx->buffer != NULL && ctx->buffer_size > 0) ? ctx->buffer_size : sizeof(scratch);
+
             do
             {
-                pb_size_t to_read = limit_size(remain, ctx->buffer_size);
-                pb_size_t was_read = ctx->stream_callback(ctx, ctx->buffer, to_read);
+                pb_size_t to_read = limit_size(remain, discard_size);
+                pb_size_t was_read = ctx->stream_callback(ctx, discard_buf, to_read);
 
                 if (was_read != to_read)
                 {
