@@ -1,0 +1,8 @@
+# Regression test: extension fields were skipped by pb_decode() if the search
+# for the tag started at or after the extension range of the message.
+
+Import("env")
+
+env.NanopbProto("extension_lookup.proto")
+p = env.Program(["extension_lookup.c", "extension_lookup.pb.c", env['NANOPB_DECODER_OBJS']])
+env.RunTest(p)

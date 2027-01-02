@@ -1,0 +1,32 @@
+syntax = "proto2";
+
+// Extension range is the only field
+message OnlyExtensions {
+    extensions 100 to 200;
+}
+
+extend OnlyExtensions {
+    optional int32 only_first = 100;
+}
+
+// Extension range is before the other fields
+message ExtensionsFirst {
+    extensions 100 to 200;
+    optional int32 value = 300;
+}
+
+extend ExtensionsFirst {
+    optional int32 first_middle = 150;
+}
+
+// Two extension ranges with fields in between
+message TwoRanges {
+    extensions 100 to 200;
+    optional int32 value1 = 300;
+    extensions 400 to 500;
+    optional int32 value2 = 600;
+}
+
+extend TwoRanges {
+    optional int32 two_second = 400;
+}

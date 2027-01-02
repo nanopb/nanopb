@@ -347,7 +347,7 @@ bool pb_field_iter_find(pb_field_iter_t *iter, pb_tag_t tag, pb_extension_t **ex
 {
     if (ext) *ext = NULL;
 
-    if (iter->tag == tag)
+    if (iter->tag == tag && PB_LTYPE(iter->type) != PB_LTYPE_EXTENSION)
     {
         return true; // Nothing to do, correct field already.
     }
@@ -368,11 +368,6 @@ bool pb_field_iter_find(pb_field_iter_t *iter, pb_tag_t tag, pb_extension_t **ex
         iter->index = field_count;
     }
 
-#if !PB_NO_EXTENSIONS
-    bool seek_extension = (ext != NULL && (iter->descriptor->msg_flags & PB_MSGFLAG_EXTENSIBLE) != 0);
-    pb_extension_t *extensions = NULL;
-#endif
-
     pb_tag_t itertag = 0;
     do
     {
@@ -391,26 +386,6 @@ bool pb_field_iter_find(pb_field_iter_t *iter, pb_tag_t tag, pb_extension_t **ex
                 return true;
             }
         }
-
-#if !PB_NO_EXTENSIONS
-        if (tag >= itertag && seek_extension)
-        {
-            // Store info for extension fields
-            pb_type_t type = get_type_quick(iter->descriptor, iter->field_info_index);
-
-            if (PB_LTYPE(type) == PB_LTYPE_EXTENSION)
-            {
-                (void)load_descriptor_values(iter);
-                if (iter->data_size == sizeof(pb_extension_t*))
-                {
-                    // Store the extension pointer, but we will only
-                    // check it if a matching normal field is not found.
-                    extensions = *(pb_extension_t**)iter->pData;
-                    seek_extension = false;
-                }
-            }
-        }
-#endif
     } while (tag > itertag && iter->index < field_count - 1);
 
     // Restore iterator to valid state after failed search
@@ -418,8 +393,25 @@ bool pb_field_iter_find(pb_field_iter_t *iter, pb_tag_t tag, pb_extension_t **ex
 
 #if !PB_NO_EXTENSIONS
     // No match found, check if there is a matching extension
-    if (ext != NULL)
+    if (ext != NULL && (iter->descriptor->msg_flags & PB_MSGFLAG_EXTENSIBLE) != 0)
     {
+        pb_extension_t *extensions = NULL;
+
+        // The search above may have started after the extension field,
+        // or at it, so go through the whole message to find it.
+        iter->index = field_count;
+        do
+        {
+            advance_iterator(iter, true);
+        } while (PB_LTYPE(get_type_quick(iter->descriptor, iter->field_info_index)) != PB_LTYPE_EXTENSION &&
+                 iter->index < field_count - 1);
+
+        (void)load_descriptor_values(iter);
+        if (PB_LTYPE(iter->type) == PB_LTYPE_EXTENSION && iter->data_size == sizeof(pb_extension_t*))
+        {
+            extensions = *(pb_extension_t**)iter->pData;
+        }
+
         while (extensions != NULL)
         {
             const pb_msgdesc_t *ext_type = extensions->type;
